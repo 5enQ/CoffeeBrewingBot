@@ -10,7 +10,7 @@ import type { IconKey } from '../data/methods';
 import { platform } from '../platform';
 import { requestTiltPermission } from '../platform/web';
 import { BadgeRow } from './Badges';
-import { Icon, MethodIcon } from './icons';
+import { MethodIcon } from './icons';
 import { LeavingCtx, reduceMotion } from './motion';
 import { useAppearance } from '../appearance';
 import { gravityOf, lookOf, planeOf, rollOf } from '../data/tilt';
@@ -639,7 +639,7 @@ export function ProfileCard({ card, live: liveProp = true }: { card: CardData; l
     '--tx': t.x.toFixed(3), '--ty': t.y.toFixed(3),
     ...(turn ? { transform: `perspective(800px) rotateY(${(t.x * turn[0]).toFixed(2)}deg) rotateX(${(-t.y * turn[1]).toFixed(2)}deg)` } : {}),
   } as React.CSSProperties;
-  const volume = tier === 'volume' && icon && icon !== 'star';
+  const volume = tier === 'volume' && !!icon;
   // «Стакан» (500 L) is an achievement background drawn as the glass, not as a metal
   const glass = 'tier' in view.theme && view.theme.look === 'glass';
   // the night sky has its own stars: no metal sheen or glints on it
@@ -662,7 +662,7 @@ export function ProfileCard({ card, live: liveProp = true }: { card: CardData; l
         {'base' in view.theme && view.theme.base === 'phosphor' && <PhosphorLayer />}
         {icon && !volume && !glass && (
           <div className="pcard-corner">
-            {icon === 'star' ? <Icon name="star" size={64} filled /> : <MethodIcon icon={icon as IconKey} size={72} />}
+            <MethodIcon icon={icon as IconKey} size={72} />
           </div>
         )}
       </div>

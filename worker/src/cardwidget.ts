@@ -207,18 +207,18 @@ rd();f();T&&T.ready&&T.ready();`;
 const TIERS: string[] = ['bronze', 'silver', 'gold', 'volume', 'diamond'];
 
 /**
- * The icon an achievement card carries (as the app: card.ts achievementIcon): the method's own, the star for ratings,
- * the drop for liters. Undefined for every other background.
+ * The icon an achievement card carries (as the app: card.ts achievementIcon): the method's own, the drop for liters
+ * (ratings give badges only, no background). Undefined for every other background.
  */
 export function iconOf(card: { theme?: Record<string, string | undefined> }, look: ProfileLook | null): string | undefined {
   const ach = card.theme?.ach;
   if (!ach || !look || !TIERS.includes(look)) return undefined;
-  const icon = ach.startsWith('method:') ? METHOD_ICON[ach.slice(7)] : ach === 'ratings' ? 'star' : 'drop';
+  const icon = ach.startsWith('method:') ? METHOD_ICON[ach.slice(7)] : ach === 'liters' ? 'drop' : undefined;
   return icon && CARD_ICONS[icon] ? icon : undefined;
 }
 
 /** the metals' corner (ProfileCard .pcard-corner): the icon embossed in the metal */
-const CORNER_CSS = `.ic.m{top:10px;right:10px;color:var(--f);opacity:.55;filter:drop-shadow(0 1px 0 rgba(255,255,255,.35)) drop-shadow(0 -1px 0 rgba(0,0,0,.25))}.ic.m svg{width:72px;height:72px}.ic.m .st{width:64px;height:64px;margin:4px}`;
+const CORNER_CSS = `.ic.m{top:10px;right:10px;color:var(--f);opacity:.55;filter:drop-shadow(0 1px 0 rgba(255,255,255,.35)) drop-shadow(0 -1px 0 rgba(0,0,0,.25))}.ic.m svg{width:72px;height:72px}`;
 
 /** the constellation (ProfileCard Constellation): a faint figure of the icon, stars at its key points, lines between */
 const SKY_CSS = `.k{position:absolute;top:4px;right:6px;width:118px;height:118px;transform:translate(calc(var(--x)*-7px),calc(var(--y)*-7px)) rotate(-8deg)}
@@ -254,14 +254,14 @@ function sky(icon: string) {
 
 /**
  * The whole widget for one background. `icon` (iconOf) is the achievement's: the metals and the diamond wear it
- * in the corner, the night sky draws it as a constellation (the ratings' star stays in the corner, as in the app).
+ * in the corner, the night sky draws it as a constellation.
  */
 export function cardWidgetHtml(look: ProfileLook, icon?: string): string {
   const l = LOOKS[look];
   if (look === 'diamond') icon ??= 'drop';
   const svgIcon = icon && TIERS.includes(look) ? CARD_ICONS[icon] : undefined;
-  const constellation = svgIcon && look === 'volume' && icon !== 'star';
-  const corner = svgIcon && !constellation ? `<div class="ic m">${icon === 'star' ? svgIcon.replace('<svg', '<svg class=st') : svgIcon}</div>` : l.icon ? `<div class=ic>${l.icon}</div>` : '';
+  const constellation = svgIcon && look === 'volume';
+  const corner = svgIcon && !constellation ? `<div class="ic m">${svgIcon}</div>` : l.icon ? `<div class=ic>${l.icon}</div>` : '';
   const css = l.css + (constellation ? SKY_CSS : corner && svgIcon ? CORNER_CSS : '');
   const bg = (l.bg ?? '') + (constellation ? sky(icon!) : '');
   const js = (l.js ?? '') + (constellation ? SKY_JS(icon!.length * 131 + icon!.charCodeAt(0) * 7, CARD_ICONS[icon!]) : '');

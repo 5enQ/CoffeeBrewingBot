@@ -184,7 +184,7 @@ export function CardEditScreen() {
                   <button type="button" key={u.key} role="radio" aria-checked={current === u.key} aria-label={u.label} title={u.label}
                     className={'icon-pick ' + swatchClass(u) + (current === u.key ? ' on' : '')}
                     onClick={() => { platform.haptic('select'); saveProfile({ ...profile, cardTheme: u.key }); }}>
-                    {icon === 'star' ? <Icon name="star" size={26} filled /> : <MethodIcon icon={icon as IconKey} size={30} />}
+                    <MethodIcon icon={icon as IconKey} size={30} />
                   </button>
                 );
               })}

@@ -19,6 +19,7 @@ _Nothing right now._ Unreleased work is in the changelog.
 
 ## Ideas
 
+- **Backgrounds for recipes friends rate.** Ratings of a person's recipes (`RATING_LEVELS`: 10 / 100 / 1 000 / 10 000) give badges only (`givesBackground`). Give them backgrounds of their own (not the metals with a star): their own look per level, in the app and in the card widget (≤ 4 KB).
 - **Test build for testers.** The `test` branch exists, but testers use the production app. A separate build of `test` (its own Mini App link and, ideally, its own copy of the server so tests do not touch real data) would let them try versions before the release.
 
 - **Global coffee rating.** The server catalog of roaster lots was built as its base: lots already carry their state (on sale, out of stock, archived, gone) and how many users confirmed them. Missing: collecting ratings per lot from brews, a screen to browse it, protection against rating the same lot many times.

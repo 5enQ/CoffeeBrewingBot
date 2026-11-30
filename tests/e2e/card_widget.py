@@ -15,7 +15,7 @@ VIEW = {'n': 'Аня Кофеман', 'u': 'anya', 't': 'V60 · 500 заваро
 pages = json.loads(subprocess.run(['node', '--input-type=module', '-e', f"""
 import {{ CARD_LOOKS, cardWidgetHtml, cardWidgetData }} from '{OUT}/cardwidget.mjs';
 const data = cardWidgetData({json.dumps(VIEW)});
-const extra = [['gold', 'v60'], ['volume', 'v60'], ['volume', 'aeropress'], ['silver', 'star']].map(([l, i]) => [l + ':' + i, [cardWidgetHtml(l, i), data]]);
+const extra = [['gold', 'v60'], ['volume', 'v60'], ['volume', 'aeropress']].map(([l, i]) => [l + ':' + i, [cardWidgetHtml(l, i), data]]);
 console.log(JSON.stringify(Object.fromEntries([...CARD_LOOKS.map((l) => [l, [cardWidgetHtml(l), data]]), ...extra])));
 """], capture_output=True, text=True, check=True).stdout)
 
@@ -51,7 +51,7 @@ async def main():
         await pg.set_content(doc('lighthouse')); await pg.wait_for_timeout(100)
         check(await pg.locator('#cr rect').count() == 90, 'the lighthouse: glints on the water')
         # the method's icon: embossed in the corner of a metal, a constellation in the night sky
-        for look in ('gold:v60', 'silver:star'):
+        for look in ('gold:v60',):
             await pg.set_content(doc(look)); await pg.wait_for_timeout(100)
             w = await pg.evaluate("() => document.querySelector('.ic.m svg')?.getBoundingClientRect().width")
             check(w and w >= 60, f'{look}: the icon in the corner, as in the app ({w})')

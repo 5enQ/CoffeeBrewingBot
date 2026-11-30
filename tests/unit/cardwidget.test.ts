@@ -22,7 +22,7 @@ describe('the profile card as a widget', () => {
     for (const l of TIERS) for (const i of Object.keys(CARD_ICONS)) {
       const h = cardWidgetHtml(l, i);
       expect(deflateSync(Buffer.from(h), { level: 9 }).length, `${l} ${i}`).toBeLessThan(4096);
-      expect(h, `${l} ${i}`).toContain(l === 'volume' && i !== 'star' ? 'id=kf' : 'class="ic m"');
+      expect(h, `${l} ${i}`).toContain(l === 'volume' ? 'id=kf' : 'class="ic m"');
     }
   });
 
@@ -73,10 +73,10 @@ describe('the profile card as a widget', () => {
     expect(lookOf({ theme: { ach: 'liters' } })).toBe('paper');
   });
 
-  it('gives an achievement card its icon: the method\'s, the star for ratings, the drop for liters', () => {
+  it('gives an achievement card its icon: the method\'s, the drop for liters; ratings have no background', () => {
     expect(iconOf({ theme: { ach: 'method:v60' } }, 'gold')).toBe('v60');
     expect(iconOf({ theme: { ach: 'method:drip' } }, 'volume')).toBe('dripbag');
-    expect(iconOf({ theme: { ach: 'ratings' } }, 'silver')).toBe('star');
+    expect(iconOf({ theme: { ach: 'ratings' } }, 'silver')).toBeUndefined();
     expect(iconOf({ theme: { ach: 'liters' } }, 'diamond')).toBe('drop');
     expect(iconOf({ theme: { ach: 'method:nonsense' } }, 'gold')).toBeUndefined();
     expect(iconOf({ theme: { ach: 'method:v60' } }, 'paper')).toBeUndefined();

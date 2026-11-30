@@ -76,8 +76,8 @@ export type CardTheme = { base: BaseTheme } | { tier: Tier; icon: string; title:
 
 export const MAX_SETUP = 6;
 
-/** Icon of an achievement: the method's icon, a drop for liters, a star for ratings */
-export const achievementIcon = (key: string) => (key.startsWith('method:') ? methodById(key.slice(7)).icon : key === 'ratings' ? 'star' : 'drop');
+/** Icon of an achievement background: the method's icon, a drop for liters (ratings give badges only, no background) */
+export const achievementIcon = (key: string) => (key.startsWith('method:') ? methodById(key.slice(7)).icon : 'drop');
 
 export interface UnlockedTheme { key: string; ach: string; tier: Tier; icon: string; label: string; look?: 'glass' }
 

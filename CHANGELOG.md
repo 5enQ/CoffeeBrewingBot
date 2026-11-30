@@ -5,6 +5,20 @@ Work in progress is collected under **Unreleased** and becomes a version on rele
 
 ## Unreleased
 
+### Коротко
+- Тестировщикам: когда выходит новая версия, бот пишет, что в ней нового. Отключить — кнопкой под сообщением или в панели тестировщика
+- В панели тестировщика можно выйти из тестирования
+- Живые карточки (профиль и холодное заваривание) прячутся, пока Telegram не пускает их от ботов, и вернутся сами
+
+### In short
+- Testers: when a new version comes out, the bot writes what is new in it. Turn it off with the button under the message or in the tester's panel
+- The tester's panel has a way to leave testing
+- The live cards (profile, cold brew) step aside while Telegram does not let bots send them, and come back by themselves
+
+### Added
+- News of new versions for testers: when a release reaches the server, every tester who took the invitation gets a message from the bot — the version, its title and what changed, in the language of their app, with «Открыть Brewbook» and «🔕 Не присылать о новых версиях». The text comes from this file: the version's «### Коротко» / «### In short» if it has them, otherwise the first sentence of each entry. Once per version; the owner can send it again (`/admin` action `announce`). Tester's panel → «Новые версии» turns the messages off and on.
+- Tester's panel → «Выйти из тестирования», after a confirmation: the role and the testers' background go, no more news of versions, the owner gets a message and sees the person among those who declined (and may invite them again). The owner is not offered a way out.
+
 ### Fixed
 - The live cards (the profile card, the cold brew card) when Telegram refuses them: since 13 November Telegram answers bots' widgets with INPUT_MEDIA_WIDGET_NOT_ALLOWED, even in the private chat its docs allow. The profile card showed that raw error; the cold brew card silently never came. Now the server remembers the refusal, the app hides «Живая карточка в чате с ботом» and the cold brew switch (the reminder still comes as a message), and a tap that meets the refusal says it in plain words. Once a day the server tries a tiny widget in the owner's chat (deleted at once); when Telegram lets it through, both come back by themselves, without a release. The owner can try it at once (`/admin` action `widgets`).
 

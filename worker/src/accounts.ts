@@ -11,9 +11,11 @@ import { RARE_IDS } from '../../src/data/rare.ts';
 import { EVENT_CAP, EVENT_NAMES, type MetricEvent, type Metrics } from '../../src/data/metrics.ts';
 import { countStats, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, type BrewStat, type Level, type Stats, type Tier } from '../../src/data/levels.ts';
 import type { Env } from './index';
-import { deleteMessage, editWidget, lookFields, probeWidget, sendWidget, setTelegramApi, widgetsRefused, withLook, type CardLook, type WidgetState } from './widget';
+import { api, deleteMessage, editWidget, lookFields, probeWidget, sendWidget, setTelegramApi, widgetsRefused, withLook, type CardLook, type WidgetState } from './widget';
 import { langOf, say, type Lang } from './lang.ts';
 import { cardWidgetData, editProfileCard, iconOf, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
+import { releaseMessage, releaseNotes } from './release.ts';
+import { TELEGRAM_APP, TELEGRAM_BOT } from '../../src/config.ts';
 
 /** what the app asks for with a cold brew reminder: a card in the chat (widget.ts) for this brew */
 export interface CardWish { brew: string; start: number; title: string; recipe: string; bean: string; look: CardLook }
@@ -87,6 +89,9 @@ export class Accounts extends DurableObject<Env> {
     sql.exec(`CREATE TABLE IF NOT EXISTS report (id TEXT PRIMARY KEY, account TEXT NOT NULL, kind TEXT NOT NULL, item TEXT, text TEXT NOT NULL, context TEXT, photo INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, issue TEXT)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS feedback_day (account TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (account, day))`);
     sql.exec(`CREATE TABLE IF NOT EXISTS reminder_log (account TEXT PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL, detail TEXT, ts INTEGER NOT NULL)`);
+    // testers: whether the bot writes about new versions (on unless turned off), and the language of the app they use
+    try { sql.exec('ALTER TABLE account ADD COLUMN notes_off INTEGER'); } catch { /* already there */ }
+    try { sql.exec('ALTER TABLE account ADD COLUMN lang TEXT'); } catch { /* already there */ }
     // one-time migrations, gated by the schema version (the object wakes up often; see CoffeeCatalog)
     sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     if (!sql.exec("SELECT 1 FROM meta WHERE key = 'schema'").toArray().length) {
@@ -264,8 +269,10 @@ export class Accounts extends DurableObject<Env> {
    * Called on every app start: answer from the stored count (the brew log is read only when brews arrive —
    * the free tier limits rows read per day). Ratings and grants are cheap and always fresh.
    */
-  async me(provider: string, subject: string, who?: Who): Promise<AccountStats> {
+  async me(provider: string, subject: string, who?: Who, lang?: Lang): Promise<AccountStats> {
     const acc = this.resolve(provider, subject, who);
+    // the app's language: the bot's messages about new versions follow it (written only when it changed)
+    if (lang) this.sql.exec('UPDATE account SET lang = ? WHERE id = ? AND (lang IS NULL OR lang <> ?)', lang, acc.id, lang);
     this.touch(acc.id);
     const ratings = await this.ratings(acc.id);
     const row = this.sql.exec<{ stats: string | null }>('SELECT stats FROM account WHERE id = ?', acc.id).one();
@@ -626,6 +633,70 @@ export class Accounts extends DurableObject<Env> {
       "SELECT a.note, i.username, i.name FROM account a LEFT JOIN identity i ON i.account = a.id AND i.provider = 'tg' WHERE a.id = ?", acc.id).toArray()[0];
     const parts = [r?.note || r?.name || 'Тестировщик', r?.username ? '@' + r.username : null, `ID ${subject}`].filter(Boolean);
     return { account: acc.id, tg: subject, label: parts.join(' · ') };
+  }
+
+  /* ---------- testers: news of a new version, leaving ---------- */
+
+  /** whether the bot writes this tester about new versions */
+  releaseNotesOn(account: string): boolean {
+    return !this.sql.exec<{ notes_off: number | null }>('SELECT notes_off FROM account WHERE id = ?', account).toArray()[0]?.notes_off;
+  }
+  setReleaseNotes(account: string, on: boolean) {
+    this.sql.exec('UPDATE account SET notes_off = ? WHERE id = ?', on ? null : Date.now(), account);
+    return on;
+  }
+  /** «Не присылать» under the bot's message: by the Telegram id that pressed it; false — not a tester */
+  releaseNotesOffByTg(tg: string): boolean {
+    const t = this.tester('tg', tg);
+    if (!t) return false;
+    this.setReleaseNotes(t.account, false);
+    return true;
+  }
+
+  /**
+   * A new version is out (the worker deployed with it, env.VERSION): every tester who took the invitation and has not
+   * turned it off gets the bot's message with what changed. Once per version (meta 'announced'); force — again (owner).
+   */
+  async announceRelease(version: string, changelog: string, force = false): Promise<{ version: string; sent: number; failed: number; skipped?: string }> {
+    const was = this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'announced'").toArray()[0]?.value;
+    if (!force && was === version) return { version, sent: 0, failed: 0, skipped: 'already' };
+    // marked first: the object may get the same call from several requests at once
+    this.sql.exec("INSERT INTO meta (key, value) VALUES ('announced', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", version);
+    if (!this.env.BOT_TOKEN) return { version, sent: 0, failed: 0, skipped: 'no bot' };
+    const rows = this.sql.exec<{ id: string; grants: string; lang: string | null; tg: string }>(
+      "SELECT a.id, a.grants, a.lang, i.subject AS tg FROM account a JOIN identity i ON i.account = a.id AND i.provider = 'tg' WHERE a.notes_off IS NULL AND a.grants LIKE '%\"beta\"%'").toArray();
+    const link = `https://t.me/${TELEGRAM_BOT}${TELEGRAM_APP ? `/${TELEGRAM_APP}` : ''}?startapp=`;
+    let sent = 0, failed = 0;
+    for (const r of rows) {
+      const lang = langOf(r.lang);
+      const notes = releaseNotes(changelog, version, lang);
+      if (!notes) return { version, sent, failed, skipped: 'no notes' };
+      const res = await api(this.env.BOT_TOKEN, 'sendMessage', {
+        chat_id: Number(r.tg), text: releaseMessage(notes, lang), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+        reply_markup: { inline_keyboard: [[{ text: say(lang, 'Открыть Brewbook', 'Open Brewbook'), url: link }],
+          [{ text: say(lang, '🔕 Не присылать о новых версиях', '🔕 No more news of versions'), callback_data: 'notes:off' }]] },
+      });
+      if (res.ok) sent++; else { failed++; console.log('release note not sent', r.id, res.description); }
+    }
+    console.log('release', version, 'announced to', sent, 'testers', failed ? `(${failed} failed)` : '');
+    return { version, sent, failed };
+  }
+
+  /**
+   * The tester leaves testing: the role and the testers' things go (beta, tester), the owner sees them among those
+   * who declined and may invite them again. Owners stay testers.
+   */
+  leaveTesting(provider: string, subject: string): { label: string } | null {
+    const t = this.tester(provider, subject);
+    if (!t) return null;
+    const acc = this.resolve(provider, subject);
+    const g = this.sql.exec<{ grants: string }>('SELECT grants FROM account WHERE id = ?', acc.id).toArray()[0]?.grants;
+    let list: string[] = [];
+    try { list = JSON.parse(g ?? '[]'); } catch { /* broken row */ }
+    const offers = this.offersOf(acc.id);
+    offers.beta = { state: 'declined', at: Date.now() };
+    this.sql.exec('UPDATE account SET grants = ?, offers = ? WHERE id = ?', JSON.stringify(list.filter((x) => x !== 'beta' && x !== 'tester')), JSON.stringify(offers), acc.id);
+    return { label: t.label };
   }
 
   /** a report counts toward a daily cap (a stuck button must not flood the owner's chat) */

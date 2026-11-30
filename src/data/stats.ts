@@ -10,6 +10,7 @@ import { platform } from '../platform';
 import { localStats, ownBrews } from './achievements';
 import { rareOfBean } from './rare';
 import type { Stats } from './levels';
+import { getLocale } from '../i18n';
 import { useStore, type DB } from './store';
 
 /** invites — roles the owner offered that wait for this person's answer */
@@ -74,7 +75,7 @@ export async function syncStats(db: Pick<DB, 'brews' | 'mod' | 'del'> & { beans?
     return res;
   }
   let res: ServerStats | null = null;
-  if (!brews.length && !removed.length) res = await post('/me', { initData });
+  if (!brews.length && !removed.length) res = await post('/me', { initData, lang: getLocale() }); // the language: the bot writes testers about new versions in it
   for (let i = 0; i < brews.length || (i === 0 && removed.length); i += CHUNK) {
     res = await post('/brews', { initData, brews: brews.slice(i, i + CHUNK), removed: i === 0 ? removed : [] });
     if (!res) return null;

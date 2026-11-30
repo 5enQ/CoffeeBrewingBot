@@ -28,6 +28,16 @@ import { fetchPage } from './fetch';
 import { PARSER_VERSION, parsePage } from './parse';
 import { langOf, say, type Lang } from './lang.ts';
 import type { CardView } from './cardwidget.ts';
+// the release notes testers get from the bot (release.ts); bundled as text (wrangler.toml [[rules]])
+import CHANGELOG from '../../CHANGELOG.md';
+
+/** the new version is announced to testers once: the first request this worker serves checks it (and the cron) */
+let announceChecked = false;
+function announce(env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+  if (announceChecked || !env.VERSION) return;
+  announceChecked = true;
+  ctx.waitUntil(env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).announceRelease(env.VERSION, CHANGELOG).catch((e) => console.log('announce failed', e)));
+}
 
 export { Accounts, CoffeeCatalog };
 
@@ -167,6 +177,7 @@ export default {
   /** Cron heartbeat: keeps the background crawler of the catalog running */
   async scheduled(_c: ScheduledController, env: Env) {
     await env.CATALOG.get(env.CATALOG.idFromName('all')).kick();
+    if (env.VERSION) await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).announceRelease(env.VERSION, CHANGELOG);
     // Telegram refused widgets: once a day the server tries whether they go again
     await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).probeWidgets();
   },
@@ -175,6 +186,7 @@ export default {
     const h = cors(env, req);
     env.WORKER_ORIGIN ??= new URL(req.url).origin;
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
+    announce(env, ctx);
     const url = new URL(req.url);
 
     if (req.method === 'GET' && url.pathname === '/version') {
@@ -291,7 +303,7 @@ export default {
       try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
       const user = await verifyInitData(body.initData ?? '', env.BOT_TOKEN, 7 * 86_400);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
-      if (url.pathname === '/me') return json(await accounts().me('tg', user.id, { username: user.username, name: user.name }), 200, h);
+      if (url.pathname === '/me') return json(await accounts().me('tg', user.id, { username: user.username, name: user.name }, body.lang === undefined ? undefined : langOf(body.lang)), 200, h);
       if (url.pathname === '/brews') {
         const list = Array.isArray(body.brews) ? body.brews.slice(0, 500) : [];
         // x — rare-lot tags (known ones only)
@@ -316,7 +328,7 @@ export default {
 
     // ---- testers: the checklist, answers on it, bug reports to the owner ----
     if (req.method === 'POST' && url.pathname === '/tester') {
-      let body: { initData?: string; action?: string; item?: string; state?: string; text?: string; image?: string; context?: string };
+      let body: { initData?: string; action?: string; item?: string; state?: string; text?: string; image?: string; context?: string; on?: boolean };
       try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
       const user = await verifyInitData(body.initData ?? '', env.BOT_TOKEN, 7 * 86_400);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
@@ -345,7 +357,17 @@ export default {
         const sent = await toOwners(env, `🐞 Ошибка · ${me.label}\n\n${text}${context ? `\n\n— ${context}` : ''}`, image, rid);
         return sent ? json({ ok: true }, 200, h) : json({ error: 'telegram refused' }, 502, h);
       }
-      return json({ checks: await acc.checks(me.account) }, 200, h);
+      // the bot's messages about new versions: on or off
+      if (body.action === 'notes') return json({ notes: await acc.setReleaseNotes(me.account, body.on !== false) }, 200, h);
+      // leaving testing: the role goes, the owner is told
+      if (body.action === 'leave') {
+        if (owners(env).includes(user.id)) return json({ error: 'owner' }, 400, h);
+        const r = await acc.leaveTesting('tg', user.id);
+        if (!r) return json({ error: 'forbidden' }, 403, h);
+        ctx.waitUntil(toOwners(env, `🚪 ${r.label}\nвышел из тестирования`, null));
+        return json(await acc.me('tg', user.id), 200, h);
+      }
+      return json({ checks: await acc.checks(me.account), notes: await acc.releaseNotesOn(me.account) }, 200, h);
     }
 
     // ---- bot reminder when a long timer ends ----
@@ -425,6 +447,8 @@ export default {
       if (!owners(env).includes(user.id)) return json({ error: 'forbidden' }, 403, h);
       // numbers about the app: counts only, no people in them
       if (body.action === 'metrics') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).metrics(), 200, h);
+      // the release notes of the version running now, to every tester again (the first time goes by itself)
+      if (body.action === 'announce') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).announceRelease(env.VERSION ?? '', CHANGELOG, true), 200, h);
       // whether Telegram lets the bot send widgets, tried now rather than at the daily check
       if (body.action === 'widgets') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).probeWidgets(true), 200, h);
       const catalog = env.CATALOG.get(env.CATALOG.idFromName('all'));
@@ -628,6 +652,16 @@ async function telegramUpdate(req: Request, env: Env): Promise<Response> {
   if (!q) return new Response('ok');
   const api = `https://api.telegram.org/bot${env.BOT_TOKEN}`;
   const answer = (text: string) => fetch(`${api}/answerCallbackQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ callback_query_id: q.id, text, show_alert: false }) }).catch(() => null);
+  // «Не присылать о новых версиях» under the bot's release message: any tester
+  if (q.data === 'notes:off') {
+    const ok = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).releaseNotesOffByTg(String(q.from.id));
+    if (ok && q.message) {
+      await fetch(`${api}/editMessageReplyMarkup`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }) }).catch(() => null);
+    }
+    await answer(ok ? 'Больше не пришлю. Включить снова — в панели тестировщика' : 'Недоступно');
+    return new Response('ok');
+  }
   if (!owners(env).includes(String(q.from.id)) || !q.data?.startsWith('fix:')) { await answer('Недоступно'); return new Response('ok'); }
   const r = await handOver(env, q.data.slice(4));
   if (r.url && q.message) {

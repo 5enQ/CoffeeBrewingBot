@@ -48,6 +48,12 @@ GH_REPO = "5enQ/brewbook-bugs"
 
 # The BOT_TOKEN secret is set via `wrangler secret put BOT_TOKEN` (or GitHub Actions)
 
+# CHANGELOG.md goes into the bundle as text: testers get the new version's notes from the bot (release.ts)
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
 # Heartbeat for the catalog crawler (it schedules its own steps; this only makes sure it keeps running)
 [triggers]
 crons = ["23 */6 * * *"]

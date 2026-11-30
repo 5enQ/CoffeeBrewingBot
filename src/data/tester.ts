@@ -27,7 +27,12 @@ async function call<T>(body: Record<string, unknown>): Promise<Result<T>> {
   } catch { return { ok: false, error: tr('Нет связи с сервером') }; }
 }
 
-export const loadChecks = () => call<{ checks: CheckItem[] }>({ action: 'checks' });
+/** notes — whether the bot writes about new versions */
+export const loadChecks = () => call<{ checks: CheckItem[]; notes?: boolean }>({ action: 'checks' });
+/** the bot's message when a new version comes out: on or off */
+export const setReleaseNotes = (on: boolean) => call<{ notes: boolean }>({ action: 'notes', on });
+/** leave testing: the server answers with the account's stats, now without the role */
+export const leaveTesting = () => call<import('./stats').ServerStats>({ action: 'leave' });
 export const answerCheck = (item: string, state: 'ok' | 'bug', text?: string, image?: string) =>
   call<{ checks: CheckItem[] }>({ action: 'answer', item, state, text, image, context: diagLine() });
 export const sendReport = (text: string, image?: string) => call<{ ok: true }>({ action: 'report', text, image, context: diagLine() });

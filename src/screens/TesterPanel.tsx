@@ -7,7 +7,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { RATINGS_API } from '../config';
 import { useStore } from '../data/store';
 import { adminCall, type AdminData } from '../data/lookup';
-import { answerCheck, diagnostics, diagText, loadChecks, sendReport, setDiagExtra, shrinkImage, type CheckItem } from '../data/tester';
+import { answerCheck, diagnostics, diagText, leaveTesting, loadChecks, sendReport, setDiagExtra, setReleaseNotes, shrinkImage, type CheckItem } from '../data/tester';
+import { myTelegramId } from '../data/ratings';
+import { Toggle } from './Share';
 import { platform, serverTrouble } from '../platform';
 import { requestTiltPermission } from '../platform/web';
 import { gravityOf, lookOf, rollOf, tiltInfo } from '../data/tilt';
@@ -80,12 +82,33 @@ function ReportForm({ id, placeholder, onSend, onCancel, sendLabel = tr('Отп�
 /* ---------- tester ---------- */
 
 export function TesterPanel() {
-  const { sync } = useStore();
+  const { sync, setServerStats } = useStore();
   const [checks, setChecks] = useState<CheckItem[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [server, setServer] = useState('…');
+  // the bot's message about each new version (null — not known yet)
+  const [notes, setNotes] = useState<boolean | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  // the owner tests always (the role is theirs by the server's list): no way out to offer
+  const owner = (() => { try { const id = myTelegramId(); return !!id && localStorage.getItem('brewbook.owner') === id; } catch { return false; } })();
 
-  useEffect(() => { loadChecks().then((r) => setChecks(r.ok ? r.data.checks : [])); }, []);
+  useEffect(() => { loadChecks().then((r) => { setChecks(r.ok ? r.data.checks : []); if (r.ok) setNotes(r.data.notes !== false); }); }, []);
+  const toggleNotes = async (on: boolean) => {
+    setNotes(on);
+    const r = await setReleaseNotes(on);
+    if (!r.ok) { setNotes(!on); toast(r.error); return; }
+    platform.haptic('select');
+  };
+  const leave = async () => {
+    if (!(await platform.confirm(tr('Выйти из тестирования? Панель тестировщика и фон «Тестировщик» пропадут, сообщения о новых версиях больше не придут. Вернуться можно, если разработчик пригласит снова.')))) return;
+    setLeaving(true);
+    const r = await leaveTesting();
+    setLeaving(false);
+    if (!r.ok) { toast(r.error); return; }
+    platform.haptic('success');
+    toast(tr('Вы вышли из тестирования. Спасибо за помощь!'));
+    setServerStats(r.data); // without the role: the panel goes
+  };
   useEffect(() => {
     if (!RATINGS_API) return;
     fetch(`${RATINGS_API}/version`).then((r) => (r.ok ? r.json() : null)).then((j) => setServer(j?.version ?? tr('нет связи'))).catch(() => setServer(tr('нет связи')));
@@ -133,6 +156,13 @@ export function TesterPanel() {
           }} />
       </Section>
 
+      <Section title={tr('Новые версии')}>
+        <div className="group">
+          <Toggle id="release-notes" label={tr('Сообщения о новых версиях')} checked={notes ?? true} disabled={notes === null}
+            hint={tr('Когда выйдет обновление, бот напишет в Telegram, что в нём нового')} onChange={toggleNotes} />
+        </div>
+      </Section>
+
       <HolidayPreview />
 
       <TiltCheck />
@@ -145,6 +175,15 @@ export function TesterPanel() {
           <Button kind="secondary" icon="copy" onClick={async () => { if (await copyText(diagText())) toast(tr('Отчёт скопирован')); }}>{tr('Скопировать отчёт')}</Button>
         </div>
       </Section>
+
+      {!owner && (
+        <Section title={tr('Выйти из тестирования')}>
+          <p className="muted pad small-note">{tr('Панель тестировщика и фон «Тестировщик» пропадут, бот перестанет писать о новых версиях. Ваши заварки и карточка останутся.')}</p>
+          <div className="pad">
+            <Button kind="secondary" disabled={leaving} onClick={leave}>{leaving ? tr('Выходим…') : tr('Выйти из тестирования')}</Button>
+          </div>
+        </Section>
+      )}
     </Panel>
   );
 }

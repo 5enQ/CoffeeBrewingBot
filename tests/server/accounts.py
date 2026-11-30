@@ -215,6 +215,35 @@ for _ in range(32):
     n += 1
 ok(n < 32, f'reports are capped per day ({n} more went through)')
 
+# a new version: testers who took the invitation get the bot's message with what changed; they can turn it off
+# (a button under the message, or the panel) and leave testing
+VER = json.loads(urllib.request.urlopen('http://localhost:8799/version').read())['version']
+def sent(): return json.loads(urllib.request.urlopen('http://127.0.0.1:8798/sent').read())
+fake(widgets='unknown')
+an = post('/admin', {'initData': A, 'action': 'announce'})
+to = [m for m in sent() if m['chat_id'] == 444]
+ok(an.get('version') == VER and an.get('sent', 0) >= 1 and len(to) == 1, f'the owner sends the notes of {VER} again: the tester gets them {an}')
+ok(to and f'v{VER}' in to[0]['text'] and 'Вышла новая версия' in to[0]['text'] and to[0]['parse_mode'] == 'HTML'
+   and to[0]['reply_markup']['inline_keyboard'][1][0]['callback_data'] == 'notes:off', 'in the tester\'s language, with the version, a way into the app and «Не присылать»')
+ok(not [m for m in sent() if m['chat_id'] in (111, 222, 333)], 'nobody else gets them: not the owner, not people without the role')
+ok(post('/tester', {'initData': D, 'action': 'checks'}).get('notes') is True, 'the panel shows the messages are on')
+ok(tg({'callback_query': {'id': '3', 'data': 'notes:off', 'from': {'id': 444}}}, SECRET) == 200
+   and post('/tester', {'initData': D, 'action': 'checks'}).get('notes') is False, '«Не присылать» under the message turns them off')
+fake(widgets='unknown'); post('/admin', {'initData': A, 'action': 'announce'})
+ok(not [m for m in sent() if m['chat_id'] == 444], 'turned off: the next version does not come')
+ok(post('/tester', {'initData': D, 'action': 'notes', 'on': True}).get('notes') is True, 'the panel turns them back on')
+post('/me', {'initData': D, 'lang': 'en'})
+fake(widgets='unknown'); post('/admin', {'initData': A, 'action': 'announce'})
+to = [m for m in sent() if m['chat_id'] == 444]
+ok(to and 'A new version of Brewbook' in to[0]['text'], 'the app in English: the message in English')
+ok(post('/tester', {'initData': A, 'action': 'leave'}).get('status') == 400, 'the owner cannot leave testing')
+left = post('/tester', {'initData': D, 'action': 'leave'})
+ok('beta' not in left.get('grants', ['beta']) and post('/tester', {'initData': D, 'action': 'checks'}).get('status') == 403, 'the tester leaves: the role and the panel go')
+gl = [g for g in post('/admin', {'initData': A, 'action': 'list'})['grants'] if g['tg'] == '444']
+ok(gl and gl[0]['offers'].get('beta') == 'declined', f'the owner sees them among those who declined, and may invite again ({gl})')
+fake(widgets='unknown'); post('/admin', {'initData': A, 'action': 'announce'})
+ok(not [m for m in sent() if m['chat_id'] == 444], 'and no more news of versions')
+
 # bot reminders
 LINK = 'https://t.me/CoffeeBrewingBot?startapp=timer'
 now = int(time.time() * 1000)

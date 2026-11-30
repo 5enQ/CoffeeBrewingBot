@@ -1,7 +1,7 @@
 /** Profile card: the own card in the Profile tab, its settings and sharing, and a card a friend sent */
 import { useEffect, useMemo, useState } from 'react';
 import { track } from '../data/track';
-import { BASE_THEMES, buildCard, cardIsGlass, cardText, sendCardWidget, MAX_SETUP, SECRET_THEMES, SPECIAL_THEMES, storeCard, unlockedThemes, type CardData, type UnlockedTheme } from '../data/card';
+import { BASE_THEMES, buildCard, cardIsGlass, cardText, sendCardWidget, WIDGETS_CLOSED, MAX_SETUP, SECRET_THEMES, SPECIAL_THEMES, storeCard, unlockedThemes, type CardData, type UnlockedTheme } from '../data/card';
 import { useStats } from '../data/stats';
 import { RARE } from '../data/rare';
 import { hasPhosphor, PHOSPHOR } from '../data/phosphor';
@@ -226,13 +226,17 @@ export function CardShareScreen() {
   const { profile, saveProfile } = useStore();
   const { card, grants } = useMyCard(false);
   // the card as a Telegram widget: for now only in the chat with the bot (Telegram does not forward widgets yet),
-  // so it is offered to the people who test things
-  const widgetOk = platform.kind === 'telegram' && grants.some((g) => g === 'beta' || g === 'tester' || g === 'dev');
+  // so it is offered to the people who test things; hidden while Telegram refuses widgets to the bot (the server
+  // tries again once a day, and the row comes back by itself)
+  const [refused, setRefused] = useState(false);
+  const widgetOk = platform.kind === 'telegram' && grants.some((g) => g === 'beta' || g === 'tester' || g === 'dev')
+    && profile.serverStats?.widgets !== false && !refused;
   const [widgetBusy, setWidgetBusy] = useState(false);
   const sendWidget = async () => {
     setWidgetBusy(true);
     const err = await sendCardWidget(card, link);
     setWidgetBusy(false);
+    if (err === WIDGETS_CLOSED) { setRefused(true); toast(tr('Telegram пока не пускает живые карточки от ботов. Отправьте профиль ссылкой — кнопка внизу.')); return; }
     if (err) { toast(tr('Не получилось отправить карточку: {0}', err)); return; }
     platform.haptic('success'); track('share.card');
     toast(tr('Карточка в чате с ботом'));

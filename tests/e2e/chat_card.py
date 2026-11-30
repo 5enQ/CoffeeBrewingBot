@@ -161,6 +161,15 @@ async def main():
         await pv.locator('.recipe-tile:visible').first.click(); await pv.wait_for_timeout(400)
         await pv.locator('button:visible:has-text("Начать")').last.click(); await pv.wait_for_timeout(500)
         check(await pv.locator('#chat-card').count() == 0, 'not for other methods')
+        # Telegram refuses widgets to the bot (the server says so in its stats): no switch, the reminder still comes
+        closed = {'v': 1, 'seeded': True, 'gearSeeded': True, 'recipes': {}, 'brews': [], 'beans': [], 'gear': [],
+                  'profile': {'name': 'Аня', 'serverStats': {'methods': {}, 'liters': 0, 'ratings': 0, 'rare': [], 'at': 1, 'account': 'acc', 'grants': [], 'widgets': False}}}
+        pc, ec = await page(b, db=closed, init=tg)
+        await pc.locator('.method-card:visible:has-text("Колд брю")').first.click(); await pc.wait_for_timeout(400)
+        await pc.locator('.recipe-tile:visible').first.click(); await pc.wait_for_timeout(400)
+        await pc.locator('button:visible:has-text("Начать")').last.click(); await pc.wait_for_timeout(600)
+        check(await pc.locator('#chat-card').count() == 0 and await pc.locator('.timer-long').count() == 1, 'widgets refused by Telegram: no card switch on the cold brew timer')
+        check(not ec, f'no page errors (refused) {ec[:3]}')
         await b.close()
     done()
 

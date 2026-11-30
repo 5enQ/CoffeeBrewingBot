@@ -228,6 +228,9 @@ export function cardWidgetView(c: CardData, link?: string): CardWidgetView {
 /** the background that cannot be a widget: the glass of coffee (500 L) is a 3D scene */
 export const cardIsGlass = (c: CardData) => { const t = cardView(c).theme; return 'tier' in t && t.look === 'glass'; };
 
+/** the reason sendCardWidget gives when Telegram does not let the bot send widgets at all */
+export const WIDGETS_CLOSED = 'widgets';
+
 /** Send the card to the chat with the bot as a widget; null when it went, otherwise the reason */
 export async function sendCardWidget(c: CardData, link: string): Promise<string | null> {
   const initData = platform.initData();
@@ -236,7 +239,8 @@ export async function sendCardWidget(c: CardData, link: string): Promise<string 
     const r = await fetch(`${RATINGS_API}/cards/widget`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ initData, view: cardWidgetView(c, link), lang: getLocale() }) });
     const j = await r.json().catch(() => ({}));
-    return j.ok ? null : j.reason === 'glass' ? tr('фон «Стакан» нельзя отправить карточкой') : String(j.reason ?? j.error ?? r.status);
+    return j.ok ? null : j.reason === 'glass' ? tr('фон «Стакан» нельзя отправить карточкой')
+      : j.reason === 'widgets' ? WIDGETS_CLOSED : String(j.reason ?? j.error ?? r.status);
   } catch { return tr('нет связи с сервером'); }
 }
 

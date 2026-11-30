@@ -136,7 +136,11 @@ setInterval(function(){tk++;draw()},250);
 if(T&&T.onEvent)T.onEvent("chatDataChanged",function(){rd();draw()});
 </script>`;
 
-export const api = (token: string, method: string, body: unknown) => fetch(`https://api.telegram.org/bot${token}/${method}`, {
+/** where the Bot API is: Telegram's, or a stand-in the server tests run (TG_API) */
+let TG_API = 'https://api.telegram.org';
+export function setTelegramApi(base?: string) { if (base) TG_API = base.replace(/\/$/, ''); }
+
+export const api = (token: string, method: string, body: unknown) => fetch(`${TG_API}/bot${token}/${method}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 }).then((r) => r.json() as Promise<TgAnswer>).catch((e): TgAnswer => ({ ok: false, description: String(e) }));
 export type TgAnswer = { ok: boolean; result?: { message_id?: number; widget?: { id?: string } }; description?: string };
@@ -153,15 +157,29 @@ const EN_WORDS: [string, string][] = [
 ];
 export const WIDGET_HTML_EN = EN_WORDS.reduce((h, [ru, en]) => h.split(ru).join(en), WIDGET_HTML);
 
-/** the card as a new message; its message id, or null (Telegram refused, or the client is too old for it) */
-export async function sendWidget(token: string, chat: string, w: WidgetState, link: string, lang: Lang = 'ru'): Promise<number | null> {
+/**
+ * Telegram refuses widgets to this bot. Since 2026-11-13 production answers sendWidget with INPUT_MEDIA_WIDGET_NOT_ALLOWED
+ * for ordinary bots, even in the private chat the docs allow; the server then stops sending them (accounts.widgetsOff)
+ * and tries again once a day.
+ */
+export const widgetsRefused = (error?: string) => /WIDGET_NOT_ALLOWED/i.test(error ?? '');
+
+/** the smallest widget there is: the daily try whether Telegram lets widgets through again (deleted at once) */
+export async function probeWidget(token: string, chat: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await api(token, 'sendWidget', { chat_id: Number(chat), html: '<b>Brewbook</b>', disable_notification: true });
+  if (r.ok && r.result?.message_id) await deleteMessage(token, chat, r.result.message_id);
+  return { ok: r.ok, error: r.description };
+}
+
+/** the card as a new message; its message id, or null with Telegram's reason (refused, or the client is too old for it) */
+export async function sendWidget(token: string, chat: string, w: WidgetState, link: string, lang: Lang = 'ru'): Promise<{ msg: number | null; error?: string }> {
   const r = await api(token, 'sendWidget', {
     chat_id: Number(chat), html: lang === 'en' ? WIDGET_HTML_EN : WIDGET_HTML, chat_data: widgetData(w), allow_queries: true,
     caption: say(lang, `${w.t} настаивается — бот напишет, когда будет готов.`, `${w.t} is steeping — the bot will write when it's ready.`),
     reply_markup: { inline_keyboard: [[{ text: say(lang, 'Открыть в Brewbook', 'Open in Brewbook'), url: link }]] },
   });
   if (!r.ok) console.log('sendWidget failed:', r.description);
-  return r.ok ? r.result?.message_id ?? null : null;
+  return r.ok ? { msg: r.result?.message_id ?? null } : { msg: null, error: r.description };
 }
 
 export async function editWidget(token: string, chat: string, msg: number, w: WidgetState) {

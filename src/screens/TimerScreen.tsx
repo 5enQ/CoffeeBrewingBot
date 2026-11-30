@@ -354,7 +354,8 @@ export function TimerScreen({ draft: given, resume }: { draft: Brew; resume?: bo
           {remind === 'pending' && <p>{tr('Ставим напоминание…')}</p>}
           {remind === 'fail' && <p className="warn">{remindNote ? tr('Бот не смог написать: {0}.', remindNote) : tr('Не получилось поставить напоминание в Telegram{0}.', platform.kind === 'telegram' ? tr(' — разрешите боту писать вам и нажмите «Пауза» и «Продолжить»') : '')}</p>}
           {remind === 'off' && running && !remindersAvailable() && <p>{tr('Напоминание от бота работает в Telegram.')}</p>}
-          {coldbrew && remindersAvailable() && (
+          {/* hidden while Telegram refuses widgets to the bot; the reminder still comes as a message */}
+          {coldbrew && remindersAvailable() && profile.serverStats?.widgets !== false && (
             <div className="group timer-card-toggle">
               <Toggle id="chat-card" label={tr('Карточка в чате с ботом')} checked={cardOn}
                 hint={tr('Отсчёт и кнопки «+1 час» и «Процедить» прямо в Telegram')}

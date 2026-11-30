@@ -11,7 +11,7 @@ import { RARE_IDS } from '../../src/data/rare.ts';
 import { EVENT_CAP, EVENT_NAMES, type MetricEvent, type Metrics } from '../../src/data/metrics.ts';
 import { countStats, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, type BrewStat, type Level, type Stats, type Tier } from '../../src/data/levels.ts';
 import type { Env } from './index';
-import { deleteMessage, editWidget, lookFields, sendWidget, withLook, type CardLook, type WidgetState } from './widget';
+import { deleteMessage, editWidget, lookFields, probeWidget, sendWidget, setTelegramApi, widgetsRefused, withLook, type CardLook, type WidgetState } from './widget';
 import { langOf, say, type Lang } from './lang.ts';
 import { cardWidgetData, editProfileCard, iconOf, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
 
@@ -20,7 +20,9 @@ export interface CardWish { brew: string; start: number; title: string; recipe: 
 
 export interface AccountStats extends Stats { account: string; at: number; diamondNo?: number; grants: string[];
   /** roles offered to this person that wait for their answer (see INVITE) */
-  invites?: string[] }
+  invites?: string[];
+  /** false while Telegram refuses widgets to the bot: the app hides the live cards (widget.ts widgetsRefused) */
+  widgets?: boolean }
 
 /** roles that are offered, not given: the person agrees first (testing may collect more data from them) */
 export const INVITE = ['beta'] as const;
@@ -61,6 +63,7 @@ export class Accounts extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    setTelegramApi(env.TG_API);
     const sql = (this.sql = ctx.storage.sql);
     sql.exec(`CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, created INTEGER NOT NULL, stats TEXT, diamond_no INTEGER UNIQUE)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS identity (provider TEXT NOT NULL, subject TEXT NOT NULL, account TEXT NOT NULL, PRIMARY KEY (provider, subject))`);
@@ -252,7 +255,7 @@ export class Accounts extends DurableObject<Env> {
       no = (this.sql.exec<{ m: number | null }>('SELECT MAX(diamond_no) AS m FROM account').one().m ?? 0) + 1;
       this.sql.exec('UPDATE account SET diamond_no = ? WHERE id = ?', no, acc.id);
     }
-    const out: AccountStats = { ...s, account: acc.id, at: Date.now(), diamondNo: no, grants: this.grantsOf(acc.id) };
+    const out: AccountStats = { ...s, account: acc.id, at: Date.now(), diamondNo: no, grants: this.grantsOf(acc.id), widgets: !this.widgetsOff() };
     this.sql.exec('UPDATE account SET stats = ? WHERE id = ?', JSON.stringify(out), acc.id);
     return { ...out, invites: this.invitesOf(acc.id) };
   }
@@ -269,7 +272,7 @@ export class Accounts extends DurableObject<Env> {
     if (!row.stats) return this.recount(acc, ratings);
     const cached = JSON.parse(row.stats) as AccountStats;
     const tester = this.grantsOf(acc.id).includes('tester');
-    return { ...cached, ratings, at: Date.now(), grants: this.grantsOf(acc.id), invites: this.invitesOf(acc.id), diamondNo: tester ? TEST_NO : cached.diamondNo === TEST_NO ? undefined : cached.diamondNo };
+    return { ...cached, ratings, at: Date.now(), grants: this.grantsOf(acc.id), invites: this.invitesOf(acc.id), widgets: !this.widgetsOff(), diamondNo: tester ? TEST_NO : cached.diamondNo === TEST_NO ? undefined : cached.diamondNo };
   }
 
   /** Brews changed on a device (the first call imports the whole history) and brews deleted there */
@@ -394,15 +397,54 @@ export class Accounts extends DurableObject<Env> {
     if (!card) return { ok: false, reason: 'no card' };
     const look = lookOf(card as never);
     if (!look) return { ok: false, reason: 'glass' };
+    if (this.widgetsOff()) return { ok: false, reason: 'widgets' };
     // a metal or the night sky carries its method's icon: each icon is a widget of its own («gold:v60»)
     const icon = iconOf(card as never, look);
     const key = icon ? `${look}:${icon}` : look;
     this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
     const had = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ? AND look = ?', acc.id, key).toArray()[0]?.widget ?? null;
     const r = await sendProfileCard(this.env.BOT_TOKEN, chat, look, icon, data, had, String(view.n ?? '').slice(0, 40), JSON.parse(data).l, lang);
-    if (!r.id) return { ok: false, reason: r.error };
+    if (!r.id) {
+      if (widgetsRefused(r.error)) { this.setWidgetsOff(true); return { ok: false, reason: 'widgets' }; }
+      return { ok: false, reason: r.error };
+    }
+    this.setWidgetsOff(false);
     this.sql.exec('INSERT INTO card_widget (account, look, widget) VALUES (?, ?, ?) ON CONFLICT(account, look) DO UPDATE SET widget = excluded.widget', acc.id, key, r.id);
     return { ok: true };
+  }
+
+  /* ---------- whether Telegram lets the bot send widgets ---------- */
+
+  /** when Telegram last refused a widget (ms), 0 while widgets go */
+  private widgetsOff(): number {
+    return Number(this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'widgets_off'").toArray()[0]?.value ?? 0);
+  }
+  private setWidgetsOff(off: boolean) {
+    if (off) this.sql.exec("INSERT INTO meta (key, value) VALUES ('widgets_off', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now()));
+    else {
+      this.sql.exec("DELETE FROM meta WHERE key = 'widgets_off'");
+      this.sql.exec("INSERT INTO meta (key, value) VALUES ('widgets_ok', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(Date.now()));
+    }
+  }
+
+  /**
+   * Once a day while widgets are refused (the cron runs every 6 hours): the smallest widget to the owner's chat,
+   * deleted at once. Let through — widgets are back: the app shows the live cards again, no release needed.
+   */
+  async probeWidgets(force = false): Promise<{ off: boolean; tried: boolean; error?: string }> {
+    const off = this.widgetsOff();
+    // nothing known yet (a fresh server, or one from before this check): find out now rather than on someone's tap
+    const known = off || this.sql.exec("SELECT 1 FROM meta WHERE key = 'widgets_ok'").toArray().length;
+    if (!force && !off && known) return { off: false, tried: false };
+    if (off && !force && Date.now() - off < 24 * 3600e3) return { off: true, tried: false };
+    const owner = (this.env.OWNER_IDS ?? '').split(',').map((x) => x.trim()).find(Boolean);
+    if (!owner || !this.env.BOT_TOKEN) return { off: !!off, tried: false };
+    const r = await probeWidget(this.env.BOT_TOKEN, owner);
+    console.log('widgets probe:', r.ok ? 'let through' : r.error);
+    // let through — open; refused — off, try again tomorrow; anything else (the owner never wrote to the bot…) changes nothing
+    if (r.ok || widgetsRefused(r.error)) this.setWidgetsOff(!r.ok);
+    else if (off) this.setWidgetsOff(true);
+    return { off: !!this.widgetsOff(), tried: true, error: r.error };
   }
 
   /** the profile changed: every card widget this person has sent redraws (all their copies, wherever they are) */
@@ -477,13 +519,18 @@ export class Accounts extends DurableObject<Env> {
   }
   /** a card for this brew: the same brew again (resumed, moved) — its card is updated; another brew — a new card */
   private async putBrewCard(account: string, chat: string, at: number, title: string, link: string, c: CardWish, lang: Lang) {
+    if (this.widgetsOff()) return; // Telegram refuses widgets: the reminder still comes as a message
     const old = this.brewCard(account);
     const same = old && old.brew === c.brew;
     const w: WidgetState = { s: same ? old.w.s : c.start, e: at, st: 'run', t: c.title, r: c.recipe, b: c.bean, ...lookFields(c.look) };
     let msg = same ? old.msg : null;
     if (old && !same && old.msg && (old.w.st === 'run' || old.w.st === 'pause')) await editWidget(this.env.BOT_TOKEN, old.chat, old.msg, { ...old.w, st: 'stop' });
     if (msg) { if (!(await editWidget(this.env.BOT_TOKEN, chat, msg, w))) msg = null; }
-    if (!msg) msg = await sendWidget(this.env.BOT_TOKEN, chat, w, link, lang);
+    if (!msg) {
+      const r = await sendWidget(this.env.BOT_TOKEN, chat, w, link, lang);
+      if (widgetsRefused(r.error)) { this.setWidgetsOff(true); return; }
+      msg = r.msg;
+    }
     this.saveBrewCard(account, chat, msg, c.brew, link, title, w);
   }
   private async dropBrewCard(account: string) {

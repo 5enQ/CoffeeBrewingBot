@@ -43,6 +43,8 @@ export interface Env {
   BUILT_AT?: string;
   /** Telegram ids of the bot owner(s), comma-separated: they approve roaster sites */
   OWNER_IDS?: string;
+  /** tests only: a stand-in for the Bot API (widget calls go there) */
+  TG_API?: string;
   /** Workers AI (wrangler.toml [ai]); absent in local tests (wrangler dev --local) */
   AI?: AiBinding;
   /** local tests only: route crawler requests through a fixture server */
@@ -165,6 +167,8 @@ export default {
   /** Cron heartbeat: keeps the background crawler of the catalog running */
   async scheduled(_c: ScheduledController, env: Env) {
     await env.CATALOG.get(env.CATALOG.idFromName('all')).kick();
+    // Telegram refused widgets: once a day the server tries whether they go again
+    await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).probeWidgets();
   },
 
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -421,6 +425,8 @@ export default {
       if (!owners(env).includes(user.id)) return json({ error: 'forbidden' }, 403, h);
       // numbers about the app: counts only, no people in them
       if (body.action === 'metrics') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).metrics(), 200, h);
+      // whether Telegram lets the bot send widgets, tried now rather than at the daily check
+      if (body.action === 'widgets') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).probeWidgets(true), 200, h);
       const catalog = env.CATALOG.get(env.CATALOG.idFromName('all'));
       const host = body.host ?? '';
       const set: Record<string, SiteStatus> = { approve: 'approved', reject: 'rejected' };

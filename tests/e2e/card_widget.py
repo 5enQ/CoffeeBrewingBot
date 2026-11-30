@@ -106,17 +106,19 @@ async def main():
           setHeaderColor() {}, setBackgroundColor() {}, setBottomBarColor() {}, disableVerticalSwipes() {}, enableClosingConfirmation() {}, disableClosingConfirmation() {},
           openTelegramLink() {}, openLink() {}, BackButton: { show() {}, hide() {}, onClick() {}, offClick() {} },
           HapticFeedback: { impactOccurred() {}, notificationOccurred() {}, selectionChanged() {} } } };"""
-        def db(theme, grants):
+        def db(theme, grants, widgets=None):
             return {'v': 1, 'seeded': True, 'gearSeeded': True, 'recipes': {}, 'brews': [], 'beans': [], 'gear': [{'id': 'g1', 'cat': 'grinder', 'name': 'Comandante C40', 'details': ''}],
                     'profile': {'name': 'Аня Кофеман', 'about': 'Пуроверы по утрам', 'telegram': 'anya', 'badges': [], 'shareTelegram': True, 'shareBadges': True, 'cardTheme': theme,
-                                'serverStats': {'methods': {}, 'liters': 600, 'ratings': 0, 'rare': [], 'at': 1, 'account': 'acc', 'grants': grants}}}
-        for theme, grants, want in (('berry', ['beta'], 'send'), ('ach:liters@gold', ['beta'], 'glass'), ('berry', [], 'none')):
-            pa, ea = await page(b, db=db(theme, grants), init=tg, phone=True)
+                                'serverStats': {'methods': {}, 'liters': 600, 'ratings': 0, 'rare': [], 'at': 1, 'account': 'acc', 'grants': grants,
+                                                **({} if widgets is None else {'widgets': widgets})}}}
+        for theme, grants, want in (('berry', ['beta'], 'send'), ('ach:liters@gold', ['beta'], 'glass'), ('berry', [], 'none'), ('berry', ['beta'], 'closed'), ('berry', ['beta'], 'refused')):
+            pa, ea = await page(b, db=db(theme, grants, False if want == 'closed' else None), init=tg, phone=True)
             sent = []
             async def handle(route):
                 u = route.request.url
                 if u.endswith('/cards/widget'):
-                    sent.append(json.loads(route.request.post_data)); return await route.fulfill(status=200, content_type='application/json', body='{"ok":true}')
+                    sent.append(json.loads(route.request.post_data))
+                    return await route.fulfill(status=200, content_type='application/json', body='{"ok":false,"reason":"widgets"}' if want == 'refused' else '{"ok":true}')
                 if u.endswith('/cards'): return await route.fulfill(status=200, content_type='application/json', body='{"id":"abc"}')
                 if 'workers.dev' in u or 'telegram.org' in u: return await route.fulfill(status=503, body='')
                 await route.continue_()
@@ -127,6 +129,12 @@ async def main():
             row = pa.locator('.row:visible:has-text("Живая карточка в чате с ботом")')
             if want == 'none':
                 check(await row.count() == 0, 'not a tester: no live card yet (Telegram does not forward it)')
+            elif want == 'closed':
+                check(await row.count() == 0, 'Telegram refuses widgets to the bot (the server says so): no live card row')
+            elif want == 'refused':
+                await row.click(); await pa.wait_for_timeout(600)
+                check(await pa.locator('text=Telegram пока не пускает живые карточки').count() >= 1 and await row.count() == 0,
+                      'refused on the tap: a plain word instead of Telegram\'s error, and the row goes away')
             elif want == 'glass':
                 check(await row.count() == 1 and 'Стакан' in await row.inner_text(), 'the glass background: the row says it cannot go as a card')
                 await row.click(); await pa.wait_for_timeout(400)

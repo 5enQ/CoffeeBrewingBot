@@ -5,6 +5,9 @@ Work in progress is collected under **Unreleased** and becomes a version on rele
 
 ## Unreleased
 
+### Fixed
+- The live cards (the profile card, the cold brew card) when Telegram refuses them: since 13 November Telegram answers bots' widgets with INPUT_MEDIA_WIDGET_NOT_ALLOWED, even in the private chat its docs allow. The profile card showed that raw error; the cold brew card silently never came. Now the server remembers the refusal, the app hides «Живая карточка в чате с ботом» and the cold brew switch (the reminder still comes as a message), and a tap that meets the refusal says it in plain words. Once a day the server tries a tiny widget in the owner's chat (deleted at once); when Telegram lets it through, both come back by themselves, without a release. The owner can try it at once (`/admin` action `widgets`).
+
 ## v1.7.6 — Live Card (2026-11-30)
 
 ### Added

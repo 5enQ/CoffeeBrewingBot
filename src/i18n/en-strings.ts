@@ -1058,6 +1058,7 @@ export const EN: Record<string, string> = {
   "Сетап": "Setup",
   "Добавьте оборудование в профиле — оно появится на карточке.": "Add gear in your profile — it shows up on the card.",
   "Не получилось отправить карточку: {0}": "Couldn't send the card: {0}",
+  "Telegram пока не пускает живые карточки от ботов. Отправьте профиль ссылкой — кнопка внизу.": "Telegram does not let bots send live cards yet. Send the profile as a link — the button below.",
   "Карточка в чате с ботом": "The card is in the chat with the bot",
   "Ссылка на профиль скопирована": "Profile link copied",
   "Не получилось отправить": "Couldn't send",

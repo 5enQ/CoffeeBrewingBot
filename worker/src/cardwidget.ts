@@ -15,6 +15,7 @@ import type { Tier } from '../../src/data/levels.ts';
 import { say, type Lang } from './lang.ts';
 import { api } from './widget.ts';
 import { LIGHTHOUSE_JS, widgetScene } from './cardscene.ts';
+import { CARD_ICONS, METHOD_ICON } from './cardicons.ts';
 
 export type ProfileLook =
   | 'paper' | 'latte' | 'citrus' | 'matcha' | 'berry' | 'jasmine' | 'espresso' | 'cascara' | 'ristretto' | 'phosphor'
@@ -90,7 +91,7 @@ const BASE_CSS = `html,body{margin:0;background:transparent}
 .s b{display:block;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .br{align-self:flex-end;margin-top:auto;font-size:10px;font-weight:800;letter-spacing:.22em;opacity:.45}
 #t:empty,#a:empty,#bd:empty,#s:empty,#u:empty{display:none}
-.ic{position:absolute;top:10px;right:12px;pointer-events:none}.ic~.b .h{padding-right:52px}
+.ic{position:absolute;top:10px;right:12px;pointer-events:none}.ic~.b .h{padding-right:64px}
 .lt{--f:#fff6ee;--m:rgba(255,246,238,.68);--l:rgba(255,255,255,.18);--p:rgba(255,255,255,.12)}
 .lt .b{text-shadow:0 1px 3px rgba(0,0,0,.45)}.lt .av{background:rgba(255,255,255,.2);box-shadow:0 0 0 2px rgba(255,255,255,.4)}`;
 
@@ -125,13 +126,13 @@ const LOOKS: Record<ProfileLook, Look> = {
   bronze: { dark: true, css: `.bronze{background:repeating-linear-gradient(100deg,rgba(255,255,255,.05) 0 1px,transparent 1px 3px),linear-gradient(120deg,#4e2c14,#7a4825 20%,#b97a47 38%,#f2c193 50%,#b97a47 62%,#7a4825 80%,#4e2c14);background-size:100%,260% 260%;background-position:0 0,calc(50% - var(--x)*45%) calc(50% - var(--y)*35%)}` },
   silver: { css: `.silver{--f:#18202a;--m:#4b5866;--l:rgba(0,0,0,.14);--p:rgba(255,255,255,.4);background:repeating-linear-gradient(100deg,rgba(255,255,255,.08) 0 1px,transparent 1px 3px),linear-gradient(120deg,#6f7a85,#9aa5b0 20%,#cfd6dd 38%,#fff 50%,#cfd6dd 62%,#9aa5b0 80%,#6f7a85);background-size:100%,260% 260%;background-position:0 0,calc(50% - var(--x)*45%) calc(50% - var(--y)*35%)}` },
   gold: { css: `.gold{--f:#2b1c02;--m:#6e5212;--l:rgba(60,40,0,.18);--p:rgba(255,255,255,.35);background:repeating-linear-gradient(100deg,rgba(255,255,255,.08) 0 1px,transparent 1px 3px),linear-gradient(120deg,#6e4a0c,#a87b1c 20%,#dcb04a 38%,#fff3c4 50%,#dcb04a 62%,#a87b1c 80%,#6e4a0c);background-size:100%,260% 260%;background-position:0 0,calc(50% - var(--x)*45%) calc(50% - var(--y)*35%)}` },
-  // the night sky: stars that twinkle and a constellation, drawn by a few lines of script
+  // the night sky: stars that twinkle, drawn by a few lines of script; the method's constellation is added per icon
   volume: {
     dark: true,
     css: `.volume{--f:#eef2ff;--m:#a9b4d6;--l:rgba(190,205,255,.16);--p:rgba(255,255,255,.09);background:linear-gradient(118deg,transparent 30%,rgba(150,170,255,.1) 45%,transparent 66%),radial-gradient(120% 60% at 50% 120%,rgba(90,60,140,.45),transparent 60%),linear-gradient(170deg,#0b1230,#060914 70%)}
 .volume .t{color:#c9d4ff;text-shadow:0 0 8px rgba(150,170,255,.5)}.volume circle{fill:#fff}.tw{animation:w 3s ease-in-out infinite}@keyframes w{50%{opacity:.15}}`,
-    bg: svg('<g id=st></g><polyline points="262,40 300,58 330,46 318,90 286,104 262,40" fill=none stroke="#c9d4ff" stroke-opacity=".35" stroke-width=".8"/>'),
-    js: `var g=document.getElementById("st"),q=7,h="";function r(){q=q*16807%2147483647;return q/2147483647}for(var i=0;i<70;i++)h+='<circle cx="'+(r()*360).toFixed(0)+'" cy="'+(r()*300).toFixed(0)+'" r="'+(r()*1.1+.3).toFixed(1)+'" opacity="'+(r()*.6+.3).toFixed(2)+'"'+(i%5?"":' class=tw style="animation-delay:-'+(r()*3).toFixed(1)+'s"')+"/>";[[262,40],[300,58],[330,46],[318,90],[286,104]].forEach(function(p){h+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="2.2" class=tw/>'});g.innerHTML=h;`,
+    bg: svg('<g id=st></g>'),
+    js: `var g=document.getElementById("st"),q=7,h="";function r(){q=q*16807%2147483647;return q/2147483647}for(var i=0;i<70;i++)h+='<circle cx="'+(r()*360).toFixed(0)+'" cy="'+(r()*300).toFixed(0)+'" r="'+(r()*1.1+.3).toFixed(1)+'" opacity="'+(r()*.6+.3).toFixed(2)+'"'+(i%5?"":' class=tw style="animation-delay:-'+(r()*3).toFixed(1)+'s"')+"/>";g.innerHTML=h;`,
   },
   // diamond, as in the app: a rainbow rim that turns with the tilt, a pastel stone cut into facets that catch the
   // light as the card moves (white toward it, dark away, rainbow fire at the brightest), a frosted plate, the drop
@@ -141,10 +142,9 @@ const LOOKS: Record<ProfileLook, Look> = {
 .diamond .bg svg{position:absolute;inset:0}.diamond .bg:before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(160deg,rgba(255,255,255,.62),rgba(255,255,255,.4))}
 .diamond .bg:after{content:"";position:absolute;inset:-40%;opacity:.22;filter:blur(18px);background:conic-gradient(#ff6b9a,#ffd36b,#8bff9a,#6bd6ff,#b18bff,#ff6b9a);transform:translate(calc(var(--x)*12%),calc(var(--y)*12%))}
 .diamond .sh{display:none}.diamond .b:before{content:"";position:absolute;inset:-6px -8px;border-radius:16px;background:rgba(255,255,255,.5);z-index:-1}
-.diamond .b{z-index:1;text-shadow:0 1px 0 rgba(255,255,255,.6)}.diamond .br{padding-left:64px}.diamond .ic{color:#2c4a9a;opacity:.7}
+.diamond .b{z-index:1;text-shadow:0 1px 0 rgba(255,255,255,.6)}.diamond .br{padding-left:64px}.diamond .ic.m{color:#2c4a9a;opacity:.7}
 #no{position:absolute;left:19px;bottom:13px;font-weight:800;font-size:26px;line-height:1;letter-spacing:-.02em;text-shadow:0 1px 0 rgba(255,255,255,.8),0 0 12px rgba(255,255,255,.6)}#no small{font-size:13px;margin-right:2px;opacity:.7;vertical-align:6px}`,
     bg: `<svg id=fc viewBox="0 0 100 64" preserveAspectRatio=none></svg>`,
-    icon: '<svg width=48 height=48 viewBox="0 0 32 32" fill=none stroke=currentColor stroke-width=1.6 stroke-linecap=round><path d="M16 4c5 6.5 8 11 8 15a8 8 0 0 1-16 0c0-4 3-8.5 8-15z"/><path d="M12 20a4 4 0 0 0 4 4"/></svg>',
     // the app's facets: the same seeded mesh, lit by the same rule (ProfileCard.tsx, makeFacets / FacetsAt)
     js: `var F=[],sd=7,P=[],lx=9,ly=9;function rn(){sd=sd*16807%2147483647;return sd/2147483647}
 for(var j=0;j<=5;j++){P.push([]);for(var i=0;i<=7;i++){var e=!i||!j||i==7||j==5;P[j].push([i/7*100+(e?0:(rn()-.5)*9),j/5*64+(e?0:(rn()-.5)*7)])}}
@@ -202,13 +202,73 @@ c.onpointercancel=function(){p0=null};
 if(T){T.onEvent&&T.onEvent("publicDataChanged",rd);T.onEvent&&T.onEvent("activated",function(){if(!on){on=1;f()}});T.onEvent&&T.onEvent("deactivated",function(){on=0});T.watchPublicData&&T.watchPublicData()}
 rd();f();T&&T.ready&&T.ready();`;
 
-/** The whole widget for one background */
-export function cardWidgetHtml(look: ProfileLook): string {
+/* ---------- the achievement's icon: in the corner of a metal, a constellation in the night sky ---------- */
+
+const TIERS: string[] = ['bronze', 'silver', 'gold', 'volume', 'diamond'];
+
+/**
+ * The icon an achievement card carries (as the app: card.ts achievementIcon): the method's own, the star for ratings,
+ * the drop for liters. Undefined for every other background.
+ */
+export function iconOf(card: { theme?: Record<string, string | undefined> }, look: ProfileLook | null): string | undefined {
+  const ach = card.theme?.ach;
+  if (!ach || !look || !TIERS.includes(look)) return undefined;
+  const icon = ach.startsWith('method:') ? METHOD_ICON[ach.slice(7)] : ach === 'ratings' ? 'star' : 'drop';
+  return icon && CARD_ICONS[icon] ? icon : undefined;
+}
+
+/** the metals' corner (ProfileCard .pcard-corner): the icon embossed in the metal */
+const CORNER_CSS = `.ic.m{top:10px;right:10px;color:var(--f);opacity:.55;filter:drop-shadow(0 1px 0 rgba(255,255,255,.35)) drop-shadow(0 -1px 0 rgba(0,0,0,.25))}.ic.m svg{width:72px;height:72px}.ic.m .st{width:64px;height:64px;margin:4px}`;
+
+/** the constellation (ProfileCard Constellation): a faint figure of the icon, stars at its key points, lines between */
+const SKY_CSS = `.k{position:absolute;top:4px;right:6px;width:118px;height:118px;transform:translate(calc(var(--x)*-7px),calc(var(--y)*-7px)) rotate(-8deg)}
+.k svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.k .kf{inset:5.56%;width:88.9%;height:88.9%;color:rgba(150,178,255,.17);stroke-width:2;filter:blur(.5px) drop-shadow(0 0 5px rgba(120,150,255,.3))}
+.k line{stroke:rgba(190,210,255,.55);stroke-width:.18;stroke-linecap:round}.k .fl{stroke:rgba(235,242,255,.75);stroke-width:.12;stroke-linecap:round;fill:none}
+.ks{filter:drop-shadow(0 0 .8px #dce6ff) drop-shadow(0 0 2.6px rgba(150,175,255,.75))}.k1{animation:w 3s ease-in-out infinite}.k2{animation:w 4.2s -1.4s ease-in-out infinite}`;
+
+/**
+ * The same key points as the app finds them, on the same geometry: corners where a line turns sharply, the ends of
+ * open lines, a star every ~9 units along long curves, rectangle corners; nearby points merge; the same seeded
+ * random decides which stars twinkle and how big they are (junctions shine brighter).
+ */
+const SKY_JS = (seed: number, svg: string) => {
+  // only the shapes this icon has: every byte counts toward the 4 KB
+  const rect = svg.includes('<rect') ? `if(t=="rect"){var x=A("x"),y=A("y"),w=A("width"),h=A("height");k=w<3||h<3?[{x:x,y:y+h/2},{x:x+w,y:y+h/2}]:[{x:x,y:y},{x:x+w,y:y},{x:x+w,y:y+h},{x:x,y:y+h}];cl=k.length==4}else ` : '';
+  const circle = svg.includes('<circle') ? `if(t=="circle"){var R=A("r"),n=R<2.5?1:5;for(i=0;i<n;i++)k.push({x:A("cx")+R*M.cos(i/n*M.PI*2-M.PI/2),y:A("cy")+R*M.sin(i/n*M.PI*2-M.PI/2)});cl=n>1}else ` : '';
+  return `(function(){var S=[],E=[],q=${seed},M=Math,A;function r(){q=q*16807%2147483647;return q/2147483647}
+function at(x,y){for(var i=0;i<S.length;i++)if(M.hypot(S[i].x-x,S[i].y-y)<3.2)return S[i];var s={x:x,y:y,w:r()<.3?1+M.floor(r()*2):0,d:0};S.push(s);return s}
+function ln(a,b){if(a==b||E.some(function(e){return e[0]==a&&e[1]==b||e[0]==b&&e[1]==a}))return;E.push([a,b]);a.d++;b.d++}
+[].forEach.call(document.querySelectorAll("#kf *"),function(g){var k=[],cl=0,t=g.tagName,i;A=function(n){return+g.getAttribute(n)||0};
+${rect}${circle}{var L=g.getTotalLength(),N=M.max(8,M.round(L*2)),p=[];for(i=0;i<=N;i++)p.push(g.getPointAtLength(i/N*L));cl=M.hypot(p[0].x-p[N].x,p[0].y-p[N].y)<.5;k.push(p[0]);
+var W=M.max(2,M.round(N/24)),o=0;for(i=W;i<=N-W;i++){var u=M.abs(M.atan2(p[i+W].y-p[i].y,p[i+W].x-p[i].x)-M.atan2(p[i].y-p[i-W].y,p[i].x-p[i-W].x)),a=(i-o)/N*L;if(u>M.PI)u=2*M.PI-u;if(u>.6&&a>2.5||a>9){k.push(p[i]);o=i}}if(!cl)k.push(p[N])}
+var s=k.map(function(p){return at(p.x,p.y)});for(i=1;i<s.length;i++)ln(s[i-1],s[i]);if(cl&&s.length>2)ln(s[s.length-1],s[0])});
+function v(n){return n.toFixed(2)}var h="",z=["","",""];E.forEach(function(e){h+='<line x1='+v(e[0].x)+' y1='+v(e[0].y)+' x2='+v(e[1].x)+' y2='+v(e[1].y)+' />'});kl.innerHTML=h;
+S.forEach(function(p){p.r=.55+M.min(3,p.d)*.17+r()*.25;var f=p.r*2.6;z[p.w]+='<circle cx='+v(p.x)+' cy='+v(p.y)+' r='+v(p.r)+' />'+(p.r>1.05?'<path class=fl d="M'+v(p.x-f)+" "+v(p.y)+"H"+v(p.x+f)+"M"+v(p.x)+" "+v(p.y-f)+"V"+v(p.y+f)+'"/>':"")});
+k0.innerHTML=z[0];k1.innerHTML=z[1];k2.innerHTML=z[2]})();`;
+};
+
+function sky(icon: string) {
+  const box = (id: string, k = '') => `<svg viewBox="-2 -2 36 36" id=${id}${k ? ` class="${k}"` : ''}></svg>`;
+  return `<div class=k>${CARD_ICONS[icon].replace('<svg', '<svg id=kf class=kf')}${box('kl')}${box('k0', 'ks')}${box('k1', 'ks k1')}${box('k2', 'ks k2')}</div>`;
+}
+
+/**
+ * The whole widget for one background. `icon` (iconOf) is the achievement's: the metals and the diamond wear it
+ * in the corner, the night sky draws it as a constellation (the ratings' star stays in the corner, as in the app).
+ */
+export function cardWidgetHtml(look: ProfileLook, icon?: string): string {
   const l = LOOKS[look];
-  return `<style>${BASE_CSS}${l.css}</style><div id=c class="c ${look}${l.dark ? ' lt' : ''}"><div class=bg>${l.bg ?? ''}</div><div class=sh></div>${l.icon ? `<div class=ic>${l.icon}</div>` : ''}<div class=b>`
+  if (look === 'diamond') icon ??= 'drop';
+  const svgIcon = icon && TIERS.includes(look) ? CARD_ICONS[icon] : undefined;
+  const constellation = svgIcon && look === 'volume' && icon !== 'star';
+  const corner = svgIcon && !constellation ? `<div class="ic m">${icon === 'star' ? svgIcon.replace('<svg', '<svg class=st') : svgIcon}</div>` : l.icon ? `<div class=ic>${l.icon}</div>` : '';
+  const css = l.css + (constellation ? SKY_CSS : corner && svgIcon ? CORNER_CSS : '');
+  const bg = (l.bg ?? '') + (constellation ? sky(icon!) : '');
+  const js = (l.js ?? '') + (constellation ? SKY_JS(icon!.length * 131 + icon!.charCodeAt(0) * 7, CARD_ICONS[icon!]) : '');
+  return `<style>${BASE_CSS}${css}</style><div id=c class="c ${look}${l.dark ? ' lt' : ''}"><div class=bg>${bg}</div><div class=sh></div>${corner}<div class=b>`
     + `<div class=h><div class=av id=av></div><div class=nm><b id=n></b><span id=u></span></div></div><div class=t id=t></div><p class=a id=a></p>`
     + `<div class=bd id=bd></div><ul class=s id=s></ul><div class=br>BREWBOOK</div></div>${look === 'diamond' ? '<div id=no></div>' : ''}${l.after ?? ''}</div>`
-    + `<script>${SCRIPT}${l.js ?? ''}</script>`;
+    + `<script>${SCRIPT}${js}</script>`;
 }
 
 export const CARD_LOOKS = Object.keys(LOOKS) as ProfileLook[];
@@ -220,7 +280,7 @@ export const CARD_LOOKS = Object.keys(LOOKS) as ProfileLook[];
  * after that the same widget again (sendSharedWidget), its data brought up to date first.
  * Returns the widget's id, or null with Telegram's reason.
  */
-export async function sendProfileCard(token: string, chat: string, look: ProfileLook, data: string, widgetId: string | null, name: string, link: string | undefined, lang: Lang)
+export async function sendProfileCard(token: string, chat: string, look: ProfileLook, icon: string | undefined, data: string, widgetId: string | null, name: string, link: string | undefined, lang: Lang)
   : Promise<{ id: string | null; error?: string }> {
   const caption = say(lang, `${name} — профиль в Brewbook`, `${name} — profile on Brewbook`);
   const reply_markup = link ? { inline_keyboard: [[{ text: say(lang, '👤 Открыть профиль', '👤 Open the profile'), url: link }]] } : undefined;
@@ -230,7 +290,7 @@ export async function sendProfileCard(token: string, chat: string, look: Profile
     if (r.ok) return { id: widgetId };
     console.log('sendSharedWidget failed:', r.description); // the widget may be gone: make a new one
   }
-  const r = await api(token, 'sendWidget', { chat_id: Number(chat), html: cardWidgetHtml(look), public_data: data, is_shared: true, caption, reply_markup });
+  const r = await api(token, 'sendWidget', { chat_id: Number(chat), html: cardWidgetHtml(look, icon), public_data: data, is_shared: true, caption, reply_markup });
   if (!r.ok) console.log('sendWidget (profile) failed:', r.description);
   return r.ok && r.result?.widget?.id ? { id: String(r.result.widget.id) } : { id: null, error: r.description ?? 'no widget' };
 }

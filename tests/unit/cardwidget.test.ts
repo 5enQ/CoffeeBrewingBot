@@ -1,6 +1,11 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { CARD_LOOKS, cardWidgetData, cardWidgetHtml, lookOf } from '../../worker/src/cardwidget';
+import { readFileSync } from 'node:fs';
+import { CARD_LOOKS, cardWidgetData, cardWidgetHtml, iconOf, lookOf } from '../../worker/src/cardwidget';
+import { CARD_ICONS } from '../../worker/src/cardicons';
+import { cardIconsSource } from '../../scripts/card-icons';
+
+const TIERS = ['bronze', 'silver', 'gold', 'volume', 'diamond'] as const;
 
 describe('the profile card as a widget', () => {
   it('every background fits Telegram: 32 KB of HTML, 4 KB compressed', () => {
@@ -11,6 +16,18 @@ describe('the profile card as a widget', () => {
       expect(deflateSync(Buffer.from(h), { level: 9 }).length, l).toBeLessThan(4096);
       expect(h.includes('\u0000')).toBe(false);
     }
+  });
+
+  it('a metal, the diamond and the night sky fit with every icon they can carry', () => {
+    for (const l of TIERS) for (const i of Object.keys(CARD_ICONS)) {
+      const h = cardWidgetHtml(l, i);
+      expect(deflateSync(Buffer.from(h), { level: 9 }).length, `${l} ${i}`).toBeLessThan(4096);
+      expect(h, `${l} ${i}`).toContain(l === 'volume' && i !== 'star' ? 'id=kf' : 'class="ic m"');
+    }
+  });
+
+  it('carries the app\'s own icons (regenerate: node scripts/gen-card-icons.mjs)', () => {
+    expect(readFileSync('worker/src/cardicons.ts', 'utf8')).toBe(cardIconsSource());
   });
 
   it('uses only what the widget sandbox draws: no 3D, blend modes, masks, outside fonts or files', () => {
@@ -54,5 +71,15 @@ describe('the profile card as a widget', () => {
     expect(lookOf({ theme: { ach: 'liters' }, earned: { liters: { tier: 'diamond' } } })).toBe('diamond');
     expect(lookOf({ theme: { ach: 'liters' }, earned: { liters: { tier: 'gold' } } })).toBeNull();
     expect(lookOf({ theme: { ach: 'liters' } })).toBe('paper');
+  });
+
+  it('gives an achievement card its icon: the method\'s, the star for ratings, the drop for liters', () => {
+    expect(iconOf({ theme: { ach: 'method:v60' } }, 'gold')).toBe('v60');
+    expect(iconOf({ theme: { ach: 'method:drip' } }, 'volume')).toBe('dripbag');
+    expect(iconOf({ theme: { ach: 'ratings' } }, 'silver')).toBe('star');
+    expect(iconOf({ theme: { ach: 'liters' } }, 'diamond')).toBe('drop');
+    expect(iconOf({ theme: { ach: 'method:nonsense' } }, 'gold')).toBeUndefined();
+    expect(iconOf({ theme: { ach: 'method:v60' } }, 'paper')).toBeUndefined();
+    expect(iconOf({ theme: { base: 'berry' } }, 'berry')).toBeUndefined();
   });
 });

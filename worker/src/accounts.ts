@@ -13,7 +13,7 @@ import { countStats, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, MET
 import type { Env } from './index';
 import { deleteMessage, editWidget, lookFields, sendWidget, withLook, type CardLook, type WidgetState } from './widget';
 import { langOf, say, type Lang } from './lang.ts';
-import { cardWidgetData, editProfileCard, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
+import { cardWidgetData, editProfileCard, iconOf, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
 
 /** what the app asks for with a cold brew reminder: a card in the chat (widget.ts) for this brew */
 export interface CardWish { brew: string; start: number; title: string; recipe: string; bean: string; look: CardLook }
@@ -394,11 +394,14 @@ export class Accounts extends DurableObject<Env> {
     if (!card) return { ok: false, reason: 'no card' };
     const look = lookOf(card as never);
     if (!look) return { ok: false, reason: 'glass' };
+    // a metal or the night sky carries its method's icon: each icon is a widget of its own («gold:v60»)
+    const icon = iconOf(card as never, look);
+    const key = icon ? `${look}:${icon}` : look;
     this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
-    const had = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ? AND look = ?', acc.id, look).toArray()[0]?.widget ?? null;
-    const r = await sendProfileCard(this.env.BOT_TOKEN, chat, look, data, had, String(view.n ?? '').slice(0, 40), JSON.parse(data).l, lang);
+    const had = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ? AND look = ?', acc.id, key).toArray()[0]?.widget ?? null;
+    const r = await sendProfileCard(this.env.BOT_TOKEN, chat, look, icon, data, had, String(view.n ?? '').slice(0, 40), JSON.parse(data).l, lang);
     if (!r.id) return { ok: false, reason: r.error };
-    this.sql.exec('INSERT INTO card_widget (account, look, widget) VALUES (?, ?, ?) ON CONFLICT(account, look) DO UPDATE SET widget = excluded.widget', acc.id, look, r.id);
+    this.sql.exec('INSERT INTO card_widget (account, look, widget) VALUES (?, ?, ?) ON CONFLICT(account, look) DO UPDATE SET widget = excluded.widget', acc.id, key, r.id);
     return { ok: true };
   }
 

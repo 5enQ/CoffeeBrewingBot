@@ -15,7 +15,8 @@ VIEW = {'n': 'Аня Кофеман', 'u': 'anya', 't': 'V60 · 500 заваро
 pages = json.loads(subprocess.run(['node', '--input-type=module', '-e', f"""
 import {{ CARD_LOOKS, cardWidgetHtml, cardWidgetData }} from '{OUT}/cardwidget.mjs';
 const data = cardWidgetData({json.dumps(VIEW)});
-console.log(JSON.stringify(Object.fromEntries(CARD_LOOKS.map((l) => [l, [cardWidgetHtml(l), data]]))));
+const extra = [['gold', 'v60'], ['volume', 'v60'], ['volume', 'aeropress'], ['silver', 'star']].map(([l, i]) => [l + ':' + i, [cardWidgetHtml(l, i), data]]);
+console.log(JSON.stringify(Object.fromEntries([...CARD_LOOKS.map((l) => [l, [cardWidgetHtml(l), data]]), ...extra])));
 """], capture_output=True, text=True, check=True).stdout)
 
 # Telegram's object, as the sandbox gives it: public data, events, and a record of what the card asked for
@@ -49,6 +50,16 @@ async def main():
             check(n > 40 and bad == 0, f'{look}: the app\'s drawing, whole ({n} shapes, {bad} broken colors)')
         await pg.set_content(doc('lighthouse')); await pg.wait_for_timeout(100)
         check(await pg.locator('#cr rect').count() == 90, 'the lighthouse: glints on the water')
+        # the method's icon: embossed in the corner of a metal, a constellation in the night sky
+        for look in ('gold:v60', 'silver:star'):
+            await pg.set_content(doc(look)); await pg.wait_for_timeout(100)
+            w = await pg.evaluate("() => document.querySelector('.ic.m svg')?.getBoundingClientRect().width")
+            check(w and w >= 60, f'{look}: the icon in the corner, as in the app ({w})')
+        sky = {}
+        for look in ('volume:v60', 'volume:aeropress'):
+            await pg.set_content(doc(look)); await pg.wait_for_timeout(150)
+            sky[look] = await pg.evaluate("() => [document.querySelectorAll('.k .ks circle').length, document.querySelectorAll('#kl line').length, !!document.querySelector('#kf path')]")
+            check(sky[look][0] >= 6 and sky[look][1] >= 5 and sky[look][2], f'{look}: the method as a constellation {sky[look]}')
         ids = await pg.evaluate("() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return all.length - new Set(all).size; }")
         check(ids == 0, f'the drawing\'s ids never clash with the card\'s ({ids})')
 
@@ -128,6 +139,12 @@ async def main():
                 check(await pa.locator('text=Карточка в чате с ботом').count() >= 1, 'and says where it went')
             check(not ea, f'{want}: no page errors {ea}')
             await pa.close()
+        # the app's own constellation for V60 has as many stars and lines as the widget's
+        pa, ea = await page(b, db=db('ach:method:v60@volume', ['tester']), phone=True)
+        await pa.click('.tabbar >> text=Профиль'); await pa.wait_for_timeout(900)
+        app = await pa.evaluate("() => { const k = document.querySelector('.pcard-constellation'); return k && [k.querySelectorAll('.const-stars circle').length, k.querySelectorAll('.const-lines line').length]; }")
+        check(app == sky['volume:v60'][:2], f'the constellation is the app\'s: app {app}, widget {sky["volume:v60"][:2]}')
+        await pa.close()
         await b.close()
     done()
 

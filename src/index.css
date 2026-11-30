@@ -22,6 +22,12 @@
   --gutter-r: max(16px, env(safe-area-inset-right, 0px));
   color-scheme: light;
 }
+/* Telegram on a computer (macOS, Windows/Linux, the web versions) in full screen still reports the room its own
+   buttons take at the top, but draws them in a bar of its own above the app: that room was a black band. */
+:root:is([data-tgos="macos"], [data-tgos="tdesktop"], [data-tgos="weba"], [data-tgos="webk"], [data-tgos="web"], [data-tgos="unigram"]) {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0f1311; --card: #1a201c; --fg: #e6ebe7; --hint: #8a958d;
@@ -74,6 +80,8 @@
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 /* nothing may shift the page sideways: otherwise in Telegram the whole tab "slides" together with the bottom bar */
 html, body { overflow-x: clip; }
+/* no double-tap or pinch zoom: panning only (iOS also gets nozoom.ts) */
+html { touch-action: pan-x pan-y; }
 /* keyboard focus never scrolls under the sticky title or the bottom bar (WCAG 2.4.11) */
 html { scroll-padding-top: calc(var(--inset-top) + 72px); scroll-padding-bottom: calc(var(--inset-bottom) + 88px); }
 body {
@@ -527,6 +535,9 @@ button.row:active { background: var(--fg-soft); }
 .param-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--sep); border-radius: var(--r); overflow: hidden; }
 .param-grid > div { background: var(--card); padding: 12px; min-width: 0; }
 .param-grid dd { font-size: 16px; overflow-wrap: break-word; hyphens: auto; }
+/* the last tile of an unfinished row takes the rest of it — no gray hole showing the separator color (brewbook-bugs#1) */
+.param-grid > div:last-child:nth-child(3n + 1) { grid-column: span 3; }
+.param-grid > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
 .taste-bars, .cup-bars { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
 .taste-bars > div, .cup-bars > div { display: grid; grid-template-columns: 112px 1fr 44px; align-items: center; gap: 10px; font-size: 14px; }
 .taste-bars i, .cup-bars i { height: 8px; border-radius: 99px; background: var(--sep); position: relative; overflow: hidden; }
@@ -610,7 +621,8 @@ button.row:active { background: var(--fg-soft); }
 /* the note and its button: the same space above each (the section's own bottom margin is subtracted below) */
 .recipes-empty { --gap: 28px; display: flex; flex-direction: column; align-items: center; gap: var(--gap); text-align: center; padding: 6px 24px 24px; }
 .recipes-empty p { margin: 0; color: var(--hint); max-width: 300px; }
-.no-timer { display: flex; justify-content: center; padding-top: 4px; }
+/* the beans of a repeated brew: a tap or a long press opens the picker */
+.bean-now { -webkit-touch-callout: none; user-select: none; }
 .empty { text-align: center; padding: 40px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .empty h3 { margin: 0; font-size: 19px; }
 .empty p { margin: 0 0 8px; color: var(--hint); max-width: 300px; }
@@ -782,7 +794,6 @@ button.row:active { background: var(--fg-soft); }
 .step-hint { flex: 1; font-size: 14px !important; }
 .add-step { display: flex; align-items: center; justify-content: center; gap: 6px; border: 1.5px dashed var(--sep); background: none; border-radius: var(--r); padding: 12px; color: var(--accent); font-weight: 600; }
 .footer-error { margin: 0 auto 8px; max-width: 640px; text-align: center; }
-.pick-method { margin-bottom: 10px; }
 .steps-preview li p { overflow-wrap: anywhere; }
 
 /* ---------- Shelf ---------- */
@@ -942,6 +953,12 @@ button.row:active { background: var(--fg-soft); }
 .pane-detail { container-type: inline-size; }
 @container (min-width: 760px) {
   .param-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .param-grid > div:last-child { grid-column: auto; }
+  .param-grid > div:last-child:nth-child(6n + 1) { grid-column: span 6; }
+  .param-grid > div:last-child:nth-child(6n + 2) { grid-column: span 5; }
+  .param-grid > div:last-child:nth-child(6n + 3) { grid-column: span 4; }
+  .param-grid > div:last-child:nth-child(6n + 4) { grid-column: span 3; }
+  .param-grid > div:last-child:nth-child(6n + 5) { grid-column: span 2; }
 }
 .desk .pane-detail .quick-methods { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .desk .pane-detail .method-hero { padding: 20px; }
@@ -1956,18 +1973,31 @@ html[data-still] :is(.pcard-clip, .holiday-top, .holiday-ground, .holiday-card) 
 :root[data-style="phosphor"] :is(.tabbar, .side-nav) button:nth-of-type(4)::before { content: "F4"; }
 :root[data-style="phosphor"] .side-logo, :root[data-style="phosphor"] .side-me .avatar { display: none; }
 /* icon buttons say what they do */
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn):is([aria-label="Назад"], [aria-label="Закрыть"], [aria-label^="Удалить"], [aria-label^="Поделиться"],
-  [aria-label^="Изменить"], [aria-label^="Добавить"], [aria-label="Сбросить"], [aria-label^="Готово"], [aria-label^="Скопировать"], [aria-label="Свой метод"]) svg { display: none; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg:is([data-icon="back"], [data-icon="close"], [data-icon="trash"], [data-icon="share"], [data-icon="edit"],
+  [data-icon="plus"], [data-icon="reset"], [data-icon="check"], [data-icon="copy"], [data-icon="sound"], [data-icon="scan"], [data-icon="more"], [data-icon="undo"])) > svg { display: none; }
+/* ::before of an icon button is otherwise an invisible, absolutely placed hit area: here it is the label, in the flow
+   (centered like the icon was), and the button's own 44 px is the target */
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn)::before { position: static; inset: auto; }
 :root[data-style="phosphor"] :is(.icon-btn, .round-btn) { width: auto; min-width: 44px; padding-inline: 6px; font-weight: 700; font-size: 14px; white-space: nowrap; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label="Назад"]::before { content: "<ESC"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label="Закрыть"]::before { content: "[X]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label^="Удалить"]::before { content: "[DEL]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label^="Поделиться"]::before { content: "[SHARE]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label^="Изменить"]::before { content: "[EDIT]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn):is([aria-label^="Добавить"], [aria-label="Свой метод"])::before { content: "[+]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label="Сбросить"]::before { content: "[R]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label^="Готово"]::before { content: "[OK]"; }
-:root[data-style="phosphor"] :is(.icon-btn, .round-btn)[aria-label^="Скопировать"]::before { content: "[COPY]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="back"])::before { content: "<ESC"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="close"])::before { content: "[X]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="trash"])::before { content: "[DEL]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="share"])::before { content: "[SHARE]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="edit"])::before { content: "[EDIT]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="plus"])::before { content: "[+]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="reset"])::before { content: "[R]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="check"])::before { content: "[OK]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="copy"])::before { content: "[COPY]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="sound"])::before { content: "[SND]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="scan"])::before { content: "[SCAN]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="more"])::before { content: "[...]"; }
+:root[data-style="phosphor"] :is(.icon-btn, .round-btn):has(> svg[data-icon="undo"])::before { content: "[UNDO]"; }
+/* a plus inside a chip («+ Кофемашина») and the fold arrow of a section: characters too */
+:root[data-style="phosphor"] .chip > svg[data-icon="plus"] { display: none; }
+:root[data-style="phosphor"] .chip:has(> svg[data-icon="plus"])::before { content: "+ "; white-space: pre; }
+:root[data-style="phosphor"] .section-fold > svg { display: none; }
+:root[data-style="phosphor"] .section-fold::after { content: ">"; margin-left: 6px; color: var(--hint); }
+:root[data-style="phosphor"] .section-fold[aria-expanded="true"]::after { content: "v"; }
 :root[data-style="phosphor"] .step-hold::before, :root[data-style="phosphor"] .step-skip::before { content: "< "; white-space: pre; }
 :root[data-style="phosphor"] .step-hold::after { content: " >"; white-space: pre; }
 :root[data-style="phosphor"] .step-skip svg { display: none; }
@@ -2004,8 +2034,8 @@ html[data-still] :is(.pcard-clip, .holiday-top, .holiday-ground, .holiday-card) 
 .pcard.base-phosphor { border: 3px double rgba(139, 227, 155, 0.6); }
 
 /* frames of characters: +----+ and | drawn as text in a small picture, laid around a box by border-image
-   (10 px a character; it reaches 4 px outward and 5 px into the padding, so nothing on the screen moves) */
-:root[data-style="phosphor"] {
+   (10 px a character, drawn inside the box's edge, so a framed box lines up with an unframed one beside it) */
+:root {
   --phos-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' font-family='ui-monospace,Menlo,Consolas,monospace' font-size='15' font-weight='700' fill='%238be39b' fill-opacity='.55' text-anchor='middle' dominant-baseline='central'%3E%3Ctext x='5' y='5'%3E+%3C/text%3E%3Ctext x='15' y='5'%3E-%3C/text%3E%3Ctext x='25' y='5'%3E+%3C/text%3E%3Ctext x='5' y='15'%3E|%3C/text%3E%3Ctext x='25' y='15'%3E|%3C/text%3E%3Ctext x='5' y='25'%3E+%3C/text%3E%3Ctext x='15' y='25'%3E-%3C/text%3E%3Ctext x='25' y='25'%3E+%3C/text%3E%3C/svg%3E");
   /* the own card and dialogs: a double frame, #====# and H */
   --phos-frame2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' font-family='ui-monospace,Menlo,Consolas,monospace' font-size='15' font-weight='700' fill='%238be39b' fill-opacity='.7' text-anchor='middle' dominant-baseline='central'%3E%3Ctext x='5' y='5'%3E%23%3C/text%3E%3Ctext x='15' y='5'%3E=%3C/text%3E%3Ctext x='25' y='5'%3E%23%3C/text%3E%3Ctext x='5' y='15'%3EH%3C/text%3E%3Ctext x='25' y='15'%3EH%3C/text%3E%3Ctext x='5' y='25'%3E%23%3C/text%3E%3Ctext x='15' y='25'%3E=%3C/text%3E%3Ctext x='25' y='25'%3E%23%3C/text%3E%3C/svg%3E");
@@ -2016,13 +2046,34 @@ html[data-still] :is(.pcard-clip, .holiday-top, .holiday-ground, .holiday-card) 
 :root[data-style="phosphor"] :is(.group, .stats > div, .param-grid > div, .recipe-tile, .step-now, .step-card, .stock-card,
   .rating-card, .rate-block, .method-menu, .wheel, .recipe-head, .recipe-block, .cva-card, .holiday-card, .drip-item, .pour-steps li, .profile-card,
   .search, .badge-pick, .quick-methods button, .friends-rating, .detail-head, .bean-card, .method-card.wide,
-  .btn-secondary, .segmented, .step-hold:not(.on), .step-skip, .theme-pick, .chip:not(.on)) {
-  box-shadow: none; border: 1px solid transparent; border-image: var(--phos-frame) 10 / 10px / 4px round;
+  .btn-secondary, .segmented, .step-hold:not(.on), .step-skip, .chip:not(.on)) {
+  box-shadow: none; border: 1px solid transparent; border-image: var(--phos-frame) 10 / 10px / 0 round;
 }
-:root[data-style="phosphor"] :is(.dialog, .toast, .snack, .pcard.base-phosphor) {
-  box-shadow: none; border: 1px solid transparent; border-image: var(--phos-frame2) 10 / 10px / 4px round;
+:root[data-style="phosphor"] :is(.dialog, .toast, .snack) {
+  box-shadow: none; border: 1px solid transparent; border-image: var(--phos-frame2) 10 / 10px / 0 round;
 }
+/* the card's frame is its real border: a 10 px border the card's own layers (they fill the padding box) leave alone,
+   so all four sides show; the padding gives back what the border takes */
+.pcard.base-phosphor { border: 10px solid transparent; border-image: var(--phos-frame2) 10 / 10px / 0 round; padding: 9px 9px 5px; }
 /* a box inside a framed box keeps its own frame; the rows of a framed list need no lines of their own */
 :root[data-style="phosphor"] .group > .row + .row, :root[data-style="phosphor"] .group > * + * { border-top-color: var(--sep); }
 
 .placeholder-art { font-size: 14px; margin-bottom: 14px; text-shadow: 0 0 8px rgba(139, 227, 155, 0.6); }
+
+/* the card stands in the column like everything else: no side room kept for a shadow it does not have here */
+:root[data-style="phosphor"] .pcard-stage { padding-inline: 0; }
+
+/* the easter-egg fish in a glass, in place of the avatar on the «Фосфор» card (ui/ascii.tsx) */
+.pcard-fish { margin: 0; flex-shrink: 0; font: 700 8px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre;
+  color: #8be39b; text-shadow: 0 0 6px rgba(139, 227, 155, 0.6); letter-spacing: 0; }
+
+/* the coffee tree in the empty half of the profile («Фосфор», ui/ascii.tsx): bark amber, leaves green, a grey pot */
+.coffee-tree { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.bonsai { margin: 0; font: 700 12px/1.12 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; letter-spacing: 0; }
+.bonsai .t { color: #d6a64a; text-shadow: 0 0 6px rgba(214, 166, 74, 0.45); }
+.bonsai .l { color: #8be39b; }
+.bonsai .d { color: #4e9a5f; }
+.bonsai .y, .bonsai .f { color: #c98a3e; text-shadow: 0 0 6px rgba(201, 138, 62, 0.45); }
+.bonsai .p { color: #a7b0a9; text-shadow: none; }
+.coffee-tree figcaption { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; color: var(--hint); }
+.coffee-tree figcaption span:first-child { color: var(--fg); font-weight: 700; }

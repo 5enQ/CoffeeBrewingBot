@@ -28,8 +28,10 @@ import { resolveStartParam } from './data/share';
 import { loadCard } from './data/card';
 import { CardEditScreen, CardShareScreen, CardViewScreen } from './screens/CardScreens';
 import { PhosphorBoot, usePhosphor } from './ui/PhosphorBoot';
-import { BOOK, CUP, pack, PERSON, useAscii } from './ui/ascii';
-import { t } from './i18n';
+import { BOOK, CoffeeTree, CUP, pack, SteamCup, useAscii } from './ui/ascii';
+import { cardLook, sendCardLook } from './data/remind';
+import { onAppearance } from './appearance';
+import { t, tr } from './i18n';
 
 function renderRoute(r: Route) {
   switch (r.name) {
@@ -81,6 +83,17 @@ function Shell() {
   useEffect(() => { document.documentElement.dataset.layout = mode; }, [mode]);
   // «Фосфор»: the style follows the profile card; the Konami code on the profile tab opens it
   const phosphor = usePhosphor(ready && tab === 'profile');
+  // a cold brew card is out in the chat with the bot: when the theme or «Фосфор» changes here, the bot repaints it
+  useEffect(() => {
+    let last = cardLook();
+    return onAppearance(() => {
+      const now = cardLook();
+      if (now === last) return;
+      last = now;
+      const t = loadTimer();
+      if (t?.remind && t.startedAt !== null && t.draft.methodId === 'coldbrew' && profile.chatCard !== false) void sendCardLook(now);
+    });
+  }, [profile.chatCard]);
   // the tabs are signed F1–F4 in that style: on a keyboard the keys work as the tabs do (the browser's own F1 help,
   // F3 search are not opened then)
   const ascii = useAscii();
@@ -101,7 +114,7 @@ function Shell() {
     let said = false;
     const check = () => {
       if (said || document.visibilityState === 'hidden' || !sessionExpired()) return;
-      said = true; toast('Brewbook открыт больше суток — закройте его и откройте снова, чтобы заварки дошли до сервера');
+      said = true; toast(tr('Brewbook открыт больше суток — закройте его и откройте снова, чтобы заварки дошли до сервера'));
     };
     check();
     document.addEventListener('visibilitychange', check);
@@ -154,14 +167,14 @@ function Shell() {
     if (param.startsWith('p')) {
       loadCard(param.slice(1)).then((card) => {
         if (card) push({ name: 'card', card });
-        else platform.alert('Не получилось открыть профиль по ссылке. Проверьте интернет и попробуйте ещё раз.');
+        else platform.alert(tr('Не получилось открыть профиль по ссылке. Проверьте интернет и попробуйте ещё раз.'));
         if (location.hash.includes('r=')) history.replaceState(null, '', location.pathname + location.search);
       });
       return;
     }
     resolveStartParam(param).then((recipe) => {
       if (recipe) push({ name: 'shared', recipe });
-      else platform.alert('Не получилось открыть рецепт по ссылке. Проверьте интернет и попробуйте ещё раз.');
+      else platform.alert(tr('Не получилось открыть рецепт по ссылке. Проверьте интернет и попробуйте ещё раз.'));
       if (location.hash.includes('r=')) history.replaceState(null, '', location.pathname + location.search);
     });
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -194,13 +207,13 @@ function Shell() {
             </nav>
             <button type="button" className="side-me" onClick={() => setTab('profile')}>
               <span className="avatar small" aria-hidden="true">{(profile.name || '?').slice(0, 1).toUpperCase()}</span>
-              <span><b>{profile.name || 'Профиль'}</b>{profile.telegram && <small>@{profile.telegram}</small>}</span>
+              <span><b>{profile.name || tr('Профиль')}</b>{profile.telegram && <small>@{profile.telegram}</small>}</span>
             </button>
           </aside>
-          <section className="pane pane-list" aria-label="Список">
+          <section className="pane pane-list" aria-label={tr('Список')}>
             <div className="pane-scroll"><DepthCtx.Provider value={0}>{root}</DepthCtx.Provider></div>
           </section>
-          <section className="pane pane-detail" aria-label="Подробности">
+          <section className="pane pane-detail" aria-label={tr('Подробности')}>
             {top === 0 && <Placeholder tab={tab} />}
             {stackScreens}
           </section>
@@ -232,18 +245,24 @@ function Shell() {
 /** Right pane while nothing is selected */
 function Placeholder({ tab }: { tab: Tab }) {
   const text: Record<Tab, [ReactNode, string, string]> = {
-    brew: [<MethodIcon icon="v60" size={48} />, 'Выберите метод', 'Слева — способы заваривания и последние заварки. Рецепт и таймер откроются здесь.'],
-    journal: [<Icon name="journal" size={44} />, 'Выберите заварку', 'Карточка с параметрами, вкусом и каппингом откроется здесь.'],
-    beans: [<Icon name="beans" size={44} />, 'Выберите пачку', 'Остаток, состав и заварки из этой пачки — здесь.'],
-    profile: [<Icon name="profile" size={44} />, 'Профиль', 'Рецепты, значки и оборудование открываются здесь для редактирования.'],
+    brew: [<MethodIcon icon="v60" size={48} />, tr('Выберите метод'), tr('Слева — способы заваривания и последние заварки. Рецепт и таймер откроются здесь.')],
+    journal: [<Icon name="journal" size={44} />, tr('Выберите заварку'), tr('Карточка с параметрами, вкусом и каппингом откроется здесь.')],
+    beans: [<Icon name="beans" size={44} />, tr('Выберите пачку'), tr('Остаток, состав и заварки из этой пачки — здесь.')],
+    profile: [<Icon name="profile" size={44} />, tr('Профиль'), tr('Рецепты, значки и оборудование открываются здесь для редактирования.')],
   };
   const [icon, title, hint] = text[tab];
   // the green monitor draws its picture in symbols
   const ascii = useAscii();
-  const art = { brew: CUP, journal: BOOK, beans: pack('BREW'), profile: PERSON }[tab];
+  const art = { brew: CUP, journal: BOOK, beans: pack('BREW') }[tab as 'brew' | 'journal' | 'beans'];
+  // the profile in that style: a coffee tree, lush or dying by the brews of the last two weeks
+  const { brews } = useStore();
+  if (ascii && tab === 'profile') {
+    const since = Date.now() - 14 * 86_400_000;
+    return <div className="placeholder"><CoffeeTree brews={brews.filter((b) => b.date >= since).length} /></div>;
+  }
   return (
     <div className="placeholder">
-      {ascii ? <pre className="ascii-art placeholder-art" aria-hidden="true">{art}</pre> : <span className="placeholder-icon">{icon}</span>}
+      {ascii ? (tab === 'brew' ? <SteamCup className="placeholder-art" /> : <pre className="ascii-art placeholder-art" aria-hidden="true">{art}</pre>) : <span className="placeholder-icon">{icon}</span>}
       <h2>{title}</h2>
       <p>{hint}</p>
     </div>

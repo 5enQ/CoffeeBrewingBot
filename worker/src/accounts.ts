@@ -11,6 +11,12 @@ import { RARE_IDS } from '../../src/data/rare.ts';
 import { EVENT_CAP, EVENT_NAMES, type MetricEvent, type Metrics } from '../../src/data/metrics.ts';
 import { countStats, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, type BrewStat, type Level, type Stats, type Tier } from '../../src/data/levels.ts';
 import type { Env } from './index';
+import { deleteMessage, editWidget, lookFields, sendWidget, withLook, type CardLook, type WidgetState } from './widget';
+import { langOf, say, type Lang } from './lang.ts';
+import { cardWidgetData, editProfileCard, iconOf, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
+
+/** what the app asks for with a cold brew reminder: a card in the chat (widget.ts) for this brew */
+export interface CardWish { brew: string; start: number; title: string; recipe: string; bean: string; look: CardLook }
 
 export interface AccountStats extends Stats { account: string; at: number; diamondNo?: number; grants: string[];
   /** roles offered to this person that wait for their answer (see INVITE) */
@@ -63,6 +69,13 @@ export class Accounts extends DurableObject<Env> {
     // one pending "your brew is ready" message per account; the alarm fires at the earliest one
     sql.exec(`CREATE TABLE IF NOT EXISTS reminder (account TEXT PRIMARY KEY, chat TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, link TEXT NOT NULL)`);
     sql.exec('CREATE INDEX IF NOT EXISTS reminder_at ON reminder (at)');
+    // the language the bot writes the reminder in (added later: older rows have none — Russian)
+    try { sql.exec('ALTER TABLE reminder ADD COLUMN lang TEXT'); } catch { /* already there */ }
+    // the cold brew card in the chat with the bot (widget.ts): its message, the brew it follows, its state
+    // the profile card as a shared widget (cardwidget.ts): one per background it was sent with, and what it shows
+    sql.exec(`CREATE TABLE IF NOT EXISTS card_widget (account TEXT NOT NULL, look TEXT NOT NULL, widget TEXT NOT NULL, PRIMARY KEY (account, look))`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS card_view (account TEXT PRIMARY KEY, data TEXT NOT NULL)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS brew_widget (account TEXT PRIMARY KEY, chat TEXT NOT NULL, msg INTEGER, brew TEXT NOT NULL, link TEXT NOT NULL, title TEXT NOT NULL, data TEXT NOT NULL)`);
     // what happened to each person's last reminder (scheduled / cancelled / sent / failed + Telegram's answer)
     // testers: what to check in this version, each tester's answer, and a daily cap on reports
     sql.exec(`CREATE TABLE IF NOT EXISTS check_item (id TEXT PRIMARY KEY, text TEXT NOT NULL, ord INTEGER NOT NULL, created INTEGER NOT NULL)`);
@@ -359,6 +372,52 @@ export class Accounts extends DurableObject<Env> {
     return cid;
   }
 
+  /* ---------- the profile card as a widget (cardwidget.ts) ---------- */
+
+  /** the public data of this account's card widgets: what the app wrote, with the diamond's number from here */
+  private async cardWidgetData(account: string, view: CardView) {
+    const row = this.sql.exec<{ id: string }>('SELECT id FROM card WHERE account = ?', account).toArray()[0];
+    const card = row ? await this.getCard(row.id) : null;
+    return { card, data: cardWidgetData({ ...view, no: card?.no }) };
+  }
+
+  /**
+   * Send the profile card to this person's chat with the bot as a shared widget. The background comes from the card
+   * the server verified; the glass of coffee (500 L) cannot be a widget. Once Telegram lets widgets be forwarded,
+   * the person forwards it from there.
+   */
+  async sendCardWidget(provider: string, subject: string, view: CardView, lang: Lang): Promise<{ ok: boolean; reason?: string }> {
+    const acc = this.resolve(provider, subject);
+    const chat = provider === 'tg' ? subject : this.tgOf(acc.id);
+    if (!chat) return { ok: false, reason: 'no chat' };
+    const { card, data } = await this.cardWidgetData(acc.id, view);
+    if (!card) return { ok: false, reason: 'no card' };
+    const look = lookOf(card as never);
+    if (!look) return { ok: false, reason: 'glass' };
+    // a metal or the night sky carries its method's icon: each icon is a widget of its own («gold:v60»)
+    const icon = iconOf(card as never, look);
+    const key = icon ? `${look}:${icon}` : look;
+    this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
+    const had = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ? AND look = ?', acc.id, key).toArray()[0]?.widget ?? null;
+    const r = await sendProfileCard(this.env.BOT_TOKEN, chat, look, icon, data, had, String(view.n ?? '').slice(0, 40), JSON.parse(data).l, lang);
+    if (!r.id) return { ok: false, reason: r.error };
+    this.sql.exec('INSERT INTO card_widget (account, look, widget) VALUES (?, ?, ?) ON CONFLICT(account, look) DO UPDATE SET widget = excluded.widget', acc.id, key, r.id);
+    return { ok: true };
+  }
+
+  /** the profile changed: every card widget this person has sent redraws (all their copies, wherever they are) */
+  async refreshCardWidgets(provider: string, subject: string, view: CardView) {
+    const acc = this.resolve(provider, subject);
+    const widgets = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ?', acc.id).toArray();
+    const before = this.sql.exec<{ data: string }>('SELECT data FROM card_view WHERE account = ?', acc.id).toArray()[0]?.data;
+    // the app sends its view without the link: the profile's link never changes, keep the one the card was sent with
+    if (!view.l && before) view = { ...view, l: (JSON.parse(before) as CardView).l };
+    if (!widgets.length || before === JSON.stringify(view)) return;
+    this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
+    const { data } = await this.cardWidgetData(acc.id, view);
+    for (const w of widgets) await editProfileCard(this.env.BOT_TOKEN, w.widget, data);
+  }
+
   /** A shared card with levels filled in from this account's count; anything not earned is dropped */
   async getCard(cid: string) {
     const row = this.sql.exec<{ data: string; account: string }>('SELECT data, account FROM card WHERE id = ?', cid).toArray()[0];
@@ -391,16 +450,91 @@ export class Accounts extends DurableObject<Env> {
   /* ---------- bot reminders (a long timer ended, the app may be closed) ---------- */
 
   /** schedule (or move) this person's reminder; the Telegram chat with the bot is the user id */
-  async setReminder(provider: string, subject: string, at: number, title: string, link: string) {
+  async setReminder(provider: string, subject: string, at: number, title: string, link: string, card?: CardWish | null, lang: Lang = 'ru') {
     const acc = this.resolve(provider, subject);
     const chat = provider === 'tg' ? subject : this.tgOf(acc.id);
     if (!chat) return false;
-    this.sql.exec('INSERT INTO reminder (account, chat, at, title, link) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET chat = excluded.chat, at = excluded.at, title = excluded.title, link = excluded.link',
-      acc.id, chat, at, title, link);
+    this.sql.exec('INSERT INTO reminder (account, chat, at, title, link, lang) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET lang = excluded.lang, chat = excluded.chat, at = excluded.at, title = excluded.title, link = excluded.link',
+      acc.id, chat, at, title, link, lang);
     this.log(acc.id, at, 'scheduled');
     await this.nextAlarm();
     console.log('reminder scheduled', acc.id, new Date(at).toISOString());
+    // the card: undefined — an app that knows nothing of it; null — the person turned it off
+    if (card === null) await this.dropBrewCard(acc.id);
+    else if (card) await this.putBrewCard(acc.id, chat, at, title, link, card, lang);
     return true;
+  }
+
+  /* ---------- the cold brew card (widget.ts) ---------- */
+
+  private brewCard(account: string) {
+    const r = this.sql.exec<{ chat: string; msg: number | null; brew: string; link: string; title: string; data: string }>('SELECT chat, msg, brew, link, title, data FROM brew_widget WHERE account = ?', account).toArray()[0];
+    return r ? { ...r, w: JSON.parse(r.data) as WidgetState } : null;
+  }
+  private saveBrewCard(account: string, chat: string, msg: number | null, brew: string, link: string, title: string, w: WidgetState) {
+    this.sql.exec('INSERT INTO brew_widget (account, chat, msg, brew, link, title, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET chat = excluded.chat, msg = excluded.msg, brew = excluded.brew, link = excluded.link, title = excluded.title, data = excluded.data',
+      account, chat, msg, brew, link, title, JSON.stringify(w));
+  }
+  /** a card for this brew: the same brew again (resumed, moved) — its card is updated; another brew — a new card */
+  private async putBrewCard(account: string, chat: string, at: number, title: string, link: string, c: CardWish, lang: Lang) {
+    const old = this.brewCard(account);
+    const same = old && old.brew === c.brew;
+    const w: WidgetState = { s: same ? old.w.s : c.start, e: at, st: 'run', t: c.title, r: c.recipe, b: c.bean, ...lookFields(c.look) };
+    let msg = same ? old.msg : null;
+    if (old && !same && old.msg && (old.w.st === 'run' || old.w.st === 'pause')) await editWidget(this.env.BOT_TOKEN, old.chat, old.msg, { ...old.w, st: 'stop' });
+    if (msg) { if (!(await editWidget(this.env.BOT_TOKEN, chat, msg, w))) msg = null; }
+    if (!msg) msg = await sendWidget(this.env.BOT_TOKEN, chat, w, link, lang);
+    this.saveBrewCard(account, chat, msg, c.brew, link, title, w);
+  }
+  private async dropBrewCard(account: string) {
+    const old = this.brewCard(account);
+    if (!old) return;
+    if (old.msg) await deleteMessage(this.env.BOT_TOKEN, old.chat, old.msg);
+    this.sql.exec('DELETE FROM brew_widget WHERE account = ?', account);
+  }
+  /** the app paused, reset or finished the brew: the card says so */
+  private async brewCardTo(account: string, st: WidgetState['st']) {
+    const old = this.brewCard(account);
+    if (!old || old.w.st === st || old.w.st === 'strained' || old.w.st === 'done') return;
+    const w: WidgetState = { ...old.w, st, ...(st === 'pause' ? { pz: Date.now() } : {}) };
+    if (st !== 'pause') delete w.pz;
+    if (old.msg) await editWidget(this.env.BOT_TOKEN, old.chat, old.msg, w);
+    this.saveBrewCard(account, old.chat, old.msg, old.brew, old.link, old.title, w);
+  }
+
+  /** the look changed in the app (theme or «Фосфор»): the card follows */
+  async brewCardLook(provider: string, subject: string, look: CardLook) {
+    const row = this.sql.exec<{ account: string }>('SELECT account FROM identity WHERE provider = ? AND subject = ?', provider, subject).toArray()[0];
+    const c = row && this.brewCard(row.account);
+    if (!row || !c) return false;
+    const w = withLook(c.w, look);
+    if (JSON.stringify(w) === JSON.stringify(c.w)) return true;
+    if (c.msg) await editWidget(this.env.BOT_TOKEN, c.chat, c.msg, w);
+    this.saveBrewCard(row.account, c.chat, c.msg, c.brew, c.link, c.title, w);
+    return true;
+  }
+
+  /** a button on the card: «h» — an hour more, «d» — strained; what happened, for the log */
+  async brewCardQuery(tgId: string, data: string): Promise<string> {
+    const row = this.sql.exec<{ account: string }>("SELECT account FROM identity WHERE provider = 'tg' AND subject = ?", tgId).toArray()[0];
+    const c = row && this.brewCard(row.account);
+    if (!row || !c || !(c.w.st === 'run' || c.w.st === 'ready')) return 'no card';
+    const now = Date.now();
+    let w: WidgetState;
+    if (data === 'h') {
+      w = { ...c.w, st: 'run', e: Math.max(c.w.e, now) + 3_600_000 };
+      this.sql.exec('INSERT INTO reminder (account, chat, at, title, link) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET chat = excluded.chat, at = excluded.at, title = excluded.title, link = excluded.link',
+        row.account, c.chat, w.e, c.title, c.link);
+      this.log(row.account, w.e, 'scheduled');
+    } else if (data === 'd') {
+      w = { ...c.w, st: 'strained' };
+      this.sql.exec('DELETE FROM reminder WHERE account = ?', row.account);
+      this.log(row.account, c.w.e, 'strained');
+    } else return 'unknown';
+    await this.nextAlarm();
+    if (c.msg) await editWidget(this.env.BOT_TOKEN, c.chat, c.msg, w);
+    this.saveBrewCard(row.account, c.chat, c.msg, c.brew, c.link, c.title, w);
+    return data === 'h' ? 'extended' : 'strained';
   }
 
   private log(account: string, at: number, state: string, detail: string | null = null) {
@@ -417,11 +551,13 @@ export class Accounts extends DurableObject<Env> {
     return { pending, last };
   }
 
-  async cancelReminder(provider: string, subject: string) {
+  /** why: 'pause' — the timer is paused, 'finish' — the brew was written down, 'stop' — reset (and older apps) */
+  async cancelReminder(provider: string, subject: string, why: 'pause' | 'finish' | 'stop' = 'stop') {
     const row = this.sql.exec<{ account: string }>('SELECT account FROM identity WHERE provider = ? AND subject = ?', provider, subject).toArray()[0];
     if (row) {
       const had = this.sql.exec<{ at: number }>('SELECT at FROM reminder WHERE account = ?', row.account).toArray()[0];
       if (had) { this.sql.exec('DELETE FROM reminder WHERE account = ?', row.account); this.log(row.account, had.at, 'cancelled'); }
+      await this.brewCardTo(row.account, why === 'finish' ? 'done' : why);
     }
     await this.nextAlarm();
     return true;
@@ -518,23 +654,26 @@ export class Accounts extends DurableObject<Env> {
   }
 
   async alarm() {
-    const due = this.sql.exec<{ account: string; chat: string; title: string; link: string; at: number }>(
-      'SELECT account, chat, title, link, at FROM reminder WHERE at <= ? ORDER BY at LIMIT 50', Date.now() + 5000).toArray();
+    const due = this.sql.exec<{ account: string; chat: string; title: string; link: string; at: number; lang: string | null }>(
+      'SELECT account, chat, title, link, at, lang FROM reminder WHERE at <= ? ORDER BY at LIMIT 50', Date.now() + 5000).toArray();
     for (const r of due) {
       this.sql.exec('DELETE FROM reminder WHERE account = ? AND at = ?', r.account, r.at);
-      const res = await sendReminder(this.env.BOT_TOKEN, r.chat, r.title, r.link);
+      const res = await sendReminder(this.env.BOT_TOKEN, r.chat, r.title, r.link, undefined, langOf(r.lang));
       this.log(r.account, r.at, res.ok ? 'sent' : 'failed', res.error ?? null);
+      // the card turns to «Пора процедить» (it does by itself on screen; this keeps its saved state true too)
+      await this.brewCardTo(r.account, 'ready');
     }
     await this.nextAlarm();
   }
 }
 
 /** the bot's message with a button back into the timer */
-export async function sendReminder(token: string, chat: string, title: string, link: string, text = `☕ ${title}: время вышло!\nПора процедить и записать заварку.`): Promise<{ ok: boolean; error?: string }> {
+export async function sendReminder(token: string, chat: string, title: string, link: string, text?: string, lang: Lang = 'ru'): Promise<{ ok: boolean; error?: string }> {
   try {
     const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: Number(chat), text, reply_markup: { inline_keyboard: [[{ text: 'Открыть таймер', url: link }]] } }),
+      body: JSON.stringify({ chat_id: Number(chat), text: text ?? say(lang, `☕ ${title}: время вышло!\nПора процедить и записать заварку.`, `☕ ${title}: time's up!\nStrain it and save the brew.`),
+        reply_markup: { inline_keyboard: [[{ text: say(lang, 'Открыть таймер', 'Open the timer'), url: link }]] } }),
     });
     const j = await r.json<{ ok: boolean; description?: string }>();
     if (!j.ok) console.log('reminder not sent:', j.description);

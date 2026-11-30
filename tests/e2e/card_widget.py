@@ -37,9 +37,20 @@ async def main():
             text = await pg.locator('#c').inner_text()
             check('Аня Кофеман'.upper() in text.upper() and 'Comandante C40' in text and 'SCA Brewing' in text, f'{look}: the card shows the person ({len(text)} chars)')
         await pg.set_content(doc('phosphor')); await pg.wait_for_timeout(100)
-        check(await pg.locator('#av').inner_text() == '><(8>', '«Фосфор»: the fish instead of the avatar')
+        check('><(8>' in await pg.locator('#av').inner_text(), '«Фосфор»: the fish in its glass instead of the avatar')
         await pg.set_content(doc('diamond')); await pg.wait_for_timeout(100)
-        check(await pg.locator('#no').inner_text() == '№7', 'the diamond shows its number')
+        check((await pg.locator('#no').inner_text()).replace(' ', '') == '№7', 'the diamond shows its number')
+        lit = await pg.evaluate("() => [...document.querySelectorAll('#fc polygon')].filter((p) => p.getAttribute('fill')).length")
+        check(lit == 70, f'the diamond: the app\'s 70 facets, lit by the tilt ({lit})')
+        for look in ('japan', 'eugenioides', 'liberica', 'lighthouse'):
+            await pg.set_content(doc(look)); await pg.wait_for_timeout(100)
+            n = await pg.evaluate("() => document.querySelectorAll('.bg svg *').length")
+            bad = await pg.evaluate("() => [...document.querySelectorAll('.bg [fill],.bg [stop-color]')].map((e) => e.getAttribute('fill') || e.getAttribute('stop-color')).filter((v) => /\\/$/.test(v)).length")
+            check(n > 40 and bad == 0, f'{look}: the app\'s drawing, whole ({n} shapes, {bad} broken colors)')
+        await pg.set_content(doc('lighthouse')); await pg.wait_for_timeout(100)
+        check(await pg.locator('#cr rect').count() == 90, 'the lighthouse: glints on the water')
+        ids = await pg.evaluate("() => { const all = [...document.querySelectorAll('[id]')].map((e) => e.id); return all.length - new Set(all).size; }")
+        check(ids == 0, f'the drawing\'s ids never clash with the card\'s ({ids})')
 
         # at rest it sways by itself
         await pg.set_content(doc('gold')); await pg.wait_for_timeout(300)

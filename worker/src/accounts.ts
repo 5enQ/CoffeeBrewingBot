@@ -13,6 +13,7 @@ import { countStats, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, MET
 import type { Env } from './index';
 import { deleteMessage, editWidget, lookFields, sendWidget, withLook, type CardLook, type WidgetState } from './widget';
 import { langOf, say, type Lang } from './lang.ts';
+import { cardWidgetData, editProfileCard, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
 
 /** what the app asks for with a cold brew reminder: a card in the chat (widget.ts) for this brew */
 export interface CardWish { brew: string; start: number; title: string; recipe: string; bean: string; look: CardLook }
@@ -71,6 +72,9 @@ export class Accounts extends DurableObject<Env> {
     // the language the bot writes the reminder in (added later: older rows have none — Russian)
     try { sql.exec('ALTER TABLE reminder ADD COLUMN lang TEXT'); } catch { /* already there */ }
     // the cold brew card in the chat with the bot (widget.ts): its message, the brew it follows, its state
+    // the profile card as a shared widget (cardwidget.ts): one per background it was sent with, and what it shows
+    sql.exec(`CREATE TABLE IF NOT EXISTS card_widget (account TEXT NOT NULL, look TEXT NOT NULL, widget TEXT NOT NULL, PRIMARY KEY (account, look))`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS card_view (account TEXT PRIMARY KEY, data TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS brew_widget (account TEXT PRIMARY KEY, chat TEXT NOT NULL, msg INTEGER, brew TEXT NOT NULL, link TEXT NOT NULL, title TEXT NOT NULL, data TEXT NOT NULL)`);
     // what happened to each person's last reminder (scheduled / cancelled / sent / failed + Telegram's answer)
     // testers: what to check in this version, each tester's answer, and a daily cap on reports
@@ -366,6 +370,49 @@ export class Accounts extends DurableObject<Env> {
     const cid = id(10);
     this.sql.exec('INSERT INTO card (id, account, data, ts) VALUES (?, ?, ?, ?)', cid, acc.id, data, Date.now());
     return cid;
+  }
+
+  /* ---------- the profile card as a widget (cardwidget.ts) ---------- */
+
+  /** the public data of this account's card widgets: what the app wrote, with the diamond's number from here */
+  private async cardWidgetData(account: string, view: CardView) {
+    const row = this.sql.exec<{ id: string }>('SELECT id FROM card WHERE account = ?', account).toArray()[0];
+    const card = row ? await this.getCard(row.id) : null;
+    return { card, data: cardWidgetData({ ...view, no: card?.no }) };
+  }
+
+  /**
+   * Send the profile card to this person's chat with the bot as a shared widget. The background comes from the card
+   * the server verified; the glass of coffee (500 L) cannot be a widget. Once Telegram lets widgets be forwarded,
+   * the person forwards it from there.
+   */
+  async sendCardWidget(provider: string, subject: string, view: CardView, lang: Lang): Promise<{ ok: boolean; reason?: string }> {
+    const acc = this.resolve(provider, subject);
+    const chat = provider === 'tg' ? subject : this.tgOf(acc.id);
+    if (!chat) return { ok: false, reason: 'no chat' };
+    const { card, data } = await this.cardWidgetData(acc.id, view);
+    if (!card) return { ok: false, reason: 'no card' };
+    const look = lookOf(card as never);
+    if (!look) return { ok: false, reason: 'glass' };
+    this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
+    const had = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ? AND look = ?', acc.id, look).toArray()[0]?.widget ?? null;
+    const r = await sendProfileCard(this.env.BOT_TOKEN, chat, look, data, had, String(view.n ?? '').slice(0, 40), JSON.parse(data).l, lang);
+    if (!r.id) return { ok: false, reason: r.error };
+    this.sql.exec('INSERT INTO card_widget (account, look, widget) VALUES (?, ?, ?) ON CONFLICT(account, look) DO UPDATE SET widget = excluded.widget', acc.id, look, r.id);
+    return { ok: true };
+  }
+
+  /** the profile changed: every card widget this person has sent redraws (all their copies, wherever they are) */
+  async refreshCardWidgets(provider: string, subject: string, view: CardView) {
+    const acc = this.resolve(provider, subject);
+    const widgets = this.sql.exec<{ widget: string }>('SELECT widget FROM card_widget WHERE account = ?', acc.id).toArray();
+    const before = this.sql.exec<{ data: string }>('SELECT data FROM card_view WHERE account = ?', acc.id).toArray()[0]?.data;
+    // the app sends its view without the link: the profile's link never changes, keep the one the card was sent with
+    if (!view.l && before) view = { ...view, l: (JSON.parse(before) as CardView).l };
+    if (!widgets.length || before === JSON.stringify(view)) return;
+    this.sql.exec('INSERT INTO card_view (account, data) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET data = excluded.data', acc.id, JSON.stringify(view));
+    const { data } = await this.cardWidgetData(acc.id, view);
+    for (const w of widgets) await editProfileCard(this.env.BOT_TOKEN, w.widget, data);
   }
 
   /** A shared card with levels filled in from this account's count; anything not earned is dropped */

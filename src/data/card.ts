@@ -10,12 +10,12 @@ import { platform } from '../platform';
 import { achievementBadge } from './achievements';
 import { sortBadges, type BadgeLite } from './badges';
 import { catById, GEAR_CATS, type Gear, type GearCat } from './gear';
-import { backgroundLook, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, TIER_ORDER, type Level, type Stats, type Tier } from './levels';
+import { backgroundLook, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, TIER_LABEL, TIER_ORDER, type Level, type Stats, type Tier } from './levels';
 import { allMethods, methodById } from './methods';
 import { hasPhosphor, PHOSPHOR } from './phosphor';
 import { RARE, type RareId } from './rare';
 import type { Profile } from './store';
-import { tr } from '../i18n';
+import { getLocale, tr, trValue } from '../i18n';
 
 export const BASE_THEMES = [
   // light
@@ -208,13 +208,46 @@ export function cleanCard(raw: unknown): CardData | null {
 /* ---------- sharing ---------- */
 
 /** Store the card on the server: one card per account, the link stays the same. null — failed (needs Telegram). */
+/**
+ * What the card shows as a Telegram widget (worker/src/cardwidget.ts), in the app's language: the server draws the
+ * background from the card it verified, the words come from here. Badges carry the kind of their medal.
+ */
+export interface CardWidgetView { n: string; u?: string; t?: string; a?: string; b: [string, string, string][]; s: [string, string][]; l?: string }
+export function cardWidgetView(c: CardData, link?: string): CardWidgetView {
+  const v = cardView(c);
+  const tierOf = (detail: string) => (Object.keys(TIER_LABEL) as Tier[]).find((t) => TIER_LABEL[t] === detail);
+  const kind = (b: BadgeLite) => (b.kind === 'achieve' ? ({ bronze: 'b', silver: 's', gold: 'g', volume: 'v', diamond: 'd' } as const)[tierOf(b.detail) ?? 'silver'] : 'o');
+  const title = 'base' in v.theme ? secretTitle(v.theme.base) || undefined : v.theme.title;
+  return {
+    n: c.name, u: c.username, t: title, a: c.about,
+    b: v.badges.map((b) => [b.title, [trValue(b.detail), b.year].filter(Boolean).join(' · '), kind(b)]),
+    s: c.setup.map((g) => [catById(g.cat).one, g.name]),
+    l: link,
+  };
+}
+/** the background that cannot be a widget: the glass of coffee (500 L) is a 3D scene */
+export const cardIsGlass = (c: CardData) => { const t = cardView(c).theme; return 'tier' in t && t.look === 'glass'; };
+
+/** Send the card to the chat with the bot as a widget; null when it went, otherwise the reason */
+export async function sendCardWidget(c: CardData, link: string): Promise<string | null> {
+  const initData = platform.initData();
+  if (!RATINGS_API || !initData) return tr('Работает только в Telegram');
+  try {
+    const r = await fetch(`${RATINGS_API}/cards/widget`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, view: cardWidgetView(c, link), lang: getLocale() }) });
+    const j = await r.json().catch(() => ({}));
+    return j.ok ? null : j.reason === 'glass' ? tr('фон «Стакан» нельзя отправить карточкой') : String(j.reason ?? j.error ?? r.status);
+  } catch { return tr('нет связи с сервером'); }
+}
+
 export async function storeCard(card: CardData): Promise<string | null> {
   const initData = platform.initData();
   if (!RATINGS_API || !initData) return null;
   const { earned: _e, no: _n, granted: _g, ...body } = card; // the server decides these
   void _e; void _n; void _g;
   try {
-    const r = await fetch(`${RATINGS_API}/cards`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, card: body }) });
+    // the view goes along: card widgets already sent (to friends too) redraw with the new profile
+    const r = await fetch(`${RATINGS_API}/cards`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, card: body, view: cardWidgetView(card) }) });
     if (!r.ok) return null;
     const { id } = await r.json();
     return typeof id === 'string' ? id : null;

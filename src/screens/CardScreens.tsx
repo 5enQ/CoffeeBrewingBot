@@ -1,7 +1,7 @@
 /** Profile card: the own card in the Profile tab, its settings and sharing, and a card a friend sent */
 import { useEffect, useMemo, useState } from 'react';
 import { track } from '../data/track';
-import { BASE_THEMES, buildCard, cardText, MAX_SETUP, SECRET_THEMES, SPECIAL_THEMES, storeCard, unlockedThemes, type CardData, type UnlockedTheme } from '../data/card';
+import { BASE_THEMES, buildCard, cardIsGlass, cardText, sendCardWidget, MAX_SETUP, SECRET_THEMES, SPECIAL_THEMES, storeCard, unlockedThemes, type CardData, type UnlockedTheme } from '../data/card';
 import { useStats } from '../data/stats';
 import { RARE } from '../data/rare';
 import { hasPhosphor, PHOSPHOR } from '../data/phosphor';
@@ -15,7 +15,7 @@ import { uid, useStore } from '../data/store';
 import { cardLinkFor } from '../data/share';
 import { platform } from '../platform';
 import { Icon, MethodIcon } from '../ui/icons';
-import { Button, Field, Screen, Section } from '../ui/kit';
+import { Button, Field, Row, Screen, Section } from '../ui/kit';
 import { BadgeChip } from '../ui/Badges';
 import { useRouter } from '../router';
 import { ProfileCard } from '../ui/ProfileCard';
@@ -224,7 +224,19 @@ function useCardUpload() {
 /** Share the card: the only choice here is whether the Telegram link goes with it */
 export function CardShareScreen() {
   const { profile, saveProfile } = useStore();
-  const { card } = useMyCard(false);
+  const { card, grants } = useMyCard(false);
+  // the card as a Telegram widget: for now only in the chat with the bot (Telegram does not forward widgets yet),
+  // so it is offered to the people who test things
+  const widgetOk = platform.kind === 'telegram' && grants.some((g) => g === 'beta' || g === 'tester' || g === 'dev');
+  const [widgetBusy, setWidgetBusy] = useState(false);
+  const sendWidget = async () => {
+    setWidgetBusy(true);
+    const err = await sendCardWidget(card, link);
+    setWidgetBusy(false);
+    if (err) { toast(tr('Не получилось отправить карточку: {0}', err)); return; }
+    platform.haptic('success'); track('share.card');
+    toast(tr('Карточка в чате с ботом'));
+  };
   const [link, setLink] = useState('');
   const [prepared, setPrepared] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -278,6 +290,13 @@ export function CardShareScreen() {
           hint={tg ? tr('Друг сможет написать @{0}', tg) : tr('Укажите username в «Настроить»')} onChange={(v) => saveProfile({ ...profile, shareTelegram: v })} />
       </div>
       <p className="muted pad">{tr('Друг получит ссылку: карточка откроется в приложении. Ссылка не меняется — после правок друзья увидят новую версию.')}</p>
+      {widgetOk && (
+        <div className="group">
+          <Row label={tr('Живая карточка в чате с ботом')} chevron={!cardIsGlass(card)} onClick={link && !widgetBusy && !cardIsGlass(card) ? sendWidget : undefined}
+            hint={cardIsGlass(card) ? tr('Фон «Стакан» карточкой не отправить — выберите другой')
+              : tr('Бот пришлёт карточку сообщением: она покачивается и наклоняется за пальцем. Переслать её друзьям можно будет, когда Telegram это разрешит.')} />
+        </div>
+      )}
     </Screen>
   );
 }

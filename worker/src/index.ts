@@ -27,6 +27,7 @@ import { aiCoffee, type AiBinding } from './ai';
 import { fetchPage } from './fetch';
 import { PARSER_VERSION, parsePage } from './parse';
 import { langOf, say, type Lang } from './lang.ts';
+import type { CardView } from './cardwidget.ts';
 
 export { Accounts, CoffeeCatalog };
 
@@ -281,8 +282,8 @@ export default {
 
     // ---- accounts: verified brew counts, achievements, profile cards ----
     const accounts = () => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all'));
-    if (req.method === 'POST' && (url.pathname === '/me' || url.pathname === '/brews' || url.pathname === '/cards')) {
-      let body: { initData?: string; brews?: unknown; removed?: unknown; card?: unknown };
+    if (req.method === 'POST' && (url.pathname === '/me' || url.pathname === '/brews' || url.pathname === '/cards' || url.pathname === '/cards/widget')) {
+      let body: { initData?: string; brews?: unknown; removed?: unknown; card?: unknown; view?: unknown; lang?: unknown };
       try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
       const user = await verifyInitData(body.initData ?? '', env.BOT_TOKEN, 7 * 86_400);
       if (!user) return json({ error: 'unauthorized' }, 401, h);
@@ -296,9 +297,17 @@ export default {
         const removed = (Array.isArray(body.removed) ? body.removed.slice(0, 500) : []).map(String).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x));
         return json(await accounts().addBrews('tg', user.id, brews, removed), 200, h);
       }
+      // what the card widget shows (cardwidget.ts), written by the app in its language
+      const view = body.view && typeof body.view === 'object' && JSON.stringify(body.view).length < 4000 ? body.view as CardView : null;
+      if (url.pathname === '/cards/widget') {
+        if (!view) return json({ error: 'bad view' }, 400, h);
+        return json(await accounts().sendCardWidget('tg', user.id, view, langOf(body.lang)), 200, h);
+      }
       const data = JSON.stringify(body.card ?? null);
       if (!body.card || typeof body.card !== 'object' || data.length > 6000) return json({ error: 'bad card' }, 400, h);
-      return json({ id: await accounts().putCard('tg', user.id, data) }, 200, h);
+      const cid = await accounts().putCard('tg', user.id, data);
+      if (view) ctx.waitUntil(accounts().refreshCardWidgets('tg', user.id, view));
+      return json({ id: cid }, 200, h);
     }
 
     // ---- testers: the checklist, answers on it, bug reports to the owner ----

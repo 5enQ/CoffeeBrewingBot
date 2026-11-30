@@ -136,10 +136,10 @@ setInterval(function(){tk++;draw()},250);
 if(T&&T.onEvent)T.onEvent("chatDataChanged",function(){rd();draw()});
 </script>`;
 
-const api = (token: string, method: string, body: unknown) => fetch(`https://api.telegram.org/bot${token}/${method}`, {
+export const api = (token: string, method: string, body: unknown) => fetch(`https://api.telegram.org/bot${token}/${method}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 }).then((r) => r.json() as Promise<TgAnswer>).catch((e): TgAnswer => ({ ok: false, description: String(e) }));
-type TgAnswer = { ok: boolean; result?: { message_id?: number }; description?: string };
+export type TgAnswer = { ok: boolean; result?: { message_id?: number; widget?: { id?: string } }; description?: string };
 
 /** The same card in English: its words swapped in, nothing else changes */
 const EN_WORDS: [string, string][] = [

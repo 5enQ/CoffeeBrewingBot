@@ -62,6 +62,14 @@ ok(post('/admin', {'initData': A, 'action': 'grant', 'tg': '333', 'what': 'gold-
 # one card per person: put the developers card back, then take the grant away
 post('/cards', {'initData': C, 'card': {'name': 'Разраб', 'theme': {'special': 'dev'}, 'ach': []}})
 ok(get(f'/cards/{cid3}')['card']['theme'] == {'special': 'dev'}, 'the same link shows the updated card')
+# the card as a widget in the chat with the bot (cardwidget.ts): the server picks the background from the verified card
+view = {'n': 'Разраб', 'u': 'dev', 'b': [['SCA', '2025', 'o']], 's': [['Кофемолка', 'C40']], 'l': 'https://t.me/brewbook_bot/app?startapp=pabc'}
+ok(post('/cards/widget', {'initData': C, 'view': 'x'}).get('status') == 400, 'the card widget needs what it shows')
+w = post('/cards/widget', {'initData': C, 'view': view, 'lang': 'en'})
+ok(w.get('ok') is False and w.get('reason') not in ('glass', 'no card', 'no chat'), f'a developers card goes to Telegram (refused here: no real bot) {w}')
+post('/cards', {'initData': A, 'card': {'name': 'Владелец', 'theme': {'ach': 'liters', 'tier': 'gold'}, 'ach': []}, 'view': view})
+ok(post('/cards/widget', {'initData': A, 'view': view}).get('reason') == 'glass', 'the glass of coffee (500 L) is not sent as a widget')
+post('/cards', {'initData': A, 'card': {'name': 'Владелец', 'theme': {'ach': 'liters', 'tier': 'diamond'}, 'ach': []}})
 post('/admin', {'initData': A, 'action': 'revoke', 'tg': '333', 'what': 'dev'})
 ok(get(f'/cards/{cid3}')['card']['theme'] == {'base': 'paper'}, 'taken away → the card falls back to the default')
 ok('tester' in post('/me', {'initData': C})['grants'], 'taking dev away keeps the separate tester grant')

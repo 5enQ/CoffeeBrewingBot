@@ -4,16 +4,18 @@
  */
 import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cardView, secretTitle, type CardData } from '../data/card';
+import { PhosphorFish } from './ascii';
 import { catById } from '../data/gear';
 import type { IconKey } from '../data/methods';
 import { platform } from '../platform';
 import { requestTiltPermission } from '../platform/web';
 import { BadgeRow } from './Badges';
-import { Icon, MethodIcon } from './icons';
+import { MethodIcon } from './icons';
 import { LeavingCtx, reduceMotion } from './motion';
 import { useAppearance } from '../appearance';
 import { gravityOf, lookOf, planeOf, rollOf } from '../data/tilt';
 import { LIGHTHOUSE_T, sceneMarkup, type SceneId } from './scenes';
+import { tr } from '../i18n';
 
 const initials = (s: string) => s.replace(/^@/, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 const clamp = (v: number, a = -1, b = 1) => Math.max(a, Math.min(b, v));
@@ -637,7 +639,7 @@ export function ProfileCard({ card, live: liveProp = true }: { card: CardData; l
     '--tx': t.x.toFixed(3), '--ty': t.y.toFixed(3),
     ...(turn ? { transform: `perspective(800px) rotateY(${(t.x * turn[0]).toFixed(2)}deg) rotateX(${(-t.y * turn[1]).toFixed(2)}deg)` } : {}),
   } as React.CSSProperties;
-  const volume = tier === 'volume' && icon && icon !== 'star';
+  const volume = tier === 'volume' && !!icon;
   // «Стакан» (500 L) is an achievement background drawn as the glass, not as a metal
   const glass = 'tier' in view.theme && view.theme.look === 'glass';
   // the night sky has its own stars: no metal sheen or glints on it
@@ -660,15 +662,17 @@ export function ProfileCard({ card, live: liveProp = true }: { card: CardData; l
         {'base' in view.theme && view.theme.base === 'phosphor' && <PhosphorLayer />}
         {icon && !volume && !glass && (
           <div className="pcard-corner">
-            {icon === 'star' ? <Icon name="star" size={64} filled /> : <MethodIcon icon={icon as IconKey} size={72} />}
+            <MethodIcon icon={icon as IconKey} size={72} />
           </div>
         )}
       </div>
       {tier === 'diamond' && <div className="pcard-edge" aria-hidden="true" />}
-      {tier === 'diamond' && card.no !== undefined && <div className="pcard-no" aria-label={`Бриллиант № ${card.no}`}><small>№</small>{card.no}</div>}
+      {tier === 'diamond' && card.no !== undefined && <div className="pcard-no" aria-label={tr('Бриллиант № {0}', card.no)}><small>№</small>{card.no}</div>}
       <div className="pcard-body">
         <div className="pcard-head">
-          {card.photo && photoOk
+          {/* «Фосфор»: Brewbook's easter-egg fish in a glass takes the place of the whole avatar */}
+          {'base' in view.theme && view.theme.base === 'phosphor' ? <PhosphorFish still={!live} />
+            : card.photo && photoOk
             ? <img className="pcard-avatar" src={card.photo} alt="" onError={() => setPhotoOk(false)} referrerPolicy="no-referrer" />
             : <span className="pcard-avatar">{initials(card.name)}</span>}
           <div className="pcard-name">

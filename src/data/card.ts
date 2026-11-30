@@ -10,29 +10,30 @@ import { platform } from '../platform';
 import { achievementBadge } from './achievements';
 import { sortBadges, type BadgeLite } from './badges';
 import { catById, GEAR_CATS, type Gear, type GearCat } from './gear';
-import { backgroundLook, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, TIER_ORDER, type Level, type Stats, type Tier } from './levels';
+import { backgroundLook, earnedLevels, givesBackground, levelUpTo, LITER_LEVELS, METHOD_LEVELS, TIER_LABEL, TIER_ORDER, type Level, type Stats, type Tier } from './levels';
 import { allMethods, methodById } from './methods';
 import { hasPhosphor, PHOSPHOR } from './phosphor';
 import { RARE, type RareId } from './rare';
 import type { Profile } from './store';
+import { getLocale, tr, trValue } from '../i18n';
 
 export const BASE_THEMES = [
   // light
-  { id: 'paper', label: 'Бумажный фильтр' },
-  { id: 'latte', label: 'Латте' },
-  { id: 'citrus', label: 'Цитрус' },
+  { id: 'paper', label: tr('Бумажный фильтр') },
+  { id: 'latte', label: tr('Латте') },
+  { id: 'citrus', label: tr('Цитрус') },
   // middle
-  { id: 'matcha', label: 'Матча' },
-  { id: 'berry', label: 'Ягоды' },
-  { id: 'jasmine', label: 'Жасмин' },
+  { id: 'matcha', label: tr('Матча') },
+  { id: 'berry', label: tr('Ягоды') },
+  { id: 'jasmine', label: tr('Жасмин') },
   // dark
-  { id: 'espresso', label: 'Эспрессо' },
-  { id: 'cascara', label: 'Каскара' },
-  { id: 'ristretto', label: 'Ристретто' },
+  { id: 'espresso', label: tr('Эспрессо') },
+  { id: 'cascara', label: tr('Каскара') },
+  { id: 'ristretto', label: tr('Ристретто') },
 ] as const;
 /** Backgrounds opened by a secret, not listed with the others until found (data/phosphor.ts) */
 export const SECRET_THEMES = [
-  { id: 'phosphor', label: 'Фосфор', title: 'Терминал Brewbook' },
+  { id: 'phosphor', label: tr('Фосфор'), title: tr('Терминал Brewbook') },
 ] as const;
 /** retired backgrounds → the ones that took their place (cards saved before keep a look close to the old one) */
 const RENAMED: Record<string, string> = { ocean: 'cascara', graphite: 'ristretto', glass: 'paper' };
@@ -43,9 +44,9 @@ export const secretTitle = (base: string) => SECRET_THEMES.find((t) => t.id === 
 
 /** Backgrounds the owner gives by hand (Profile → owner tools); the server checks them on every shared card */
 export const SPECIAL_THEMES = [
-  { id: 'dev', label: 'Разработчик', title: 'Команда Brewbook' },
-  { id: 'beta', label: 'Тестировщик', title: 'Бета-тестер Brewbook' },
-  { id: 'lighthouse', label: 'Маяк', title: 'Хранитель маяка' },
+  { id: 'dev', label: tr('Разработчик'), title: tr('Команда Brewbook') },
+  { id: 'beta', label: tr('Тестировщик'), title: tr('Бета-тестер Brewbook') },
+  { id: 'lighthouse', label: tr('Маяк'), title: tr('Хранитель маяка') },
 ] as const;
 export type SpecialTheme = typeof SPECIAL_THEMES[number]['id'];
 
@@ -75,8 +76,8 @@ export type CardTheme = { base: BaseTheme } | { tier: Tier; icon: string; title:
 
 export const MAX_SETUP = 6;
 
-/** Icon of an achievement: the method's icon, a drop for liters, a star for ratings */
-export const achievementIcon = (key: string) => (key.startsWith('method:') ? methodById(key.slice(7)).icon : key === 'ratings' ? 'star' : 'drop');
+/** Icon of an achievement background: the method's icon, a drop for liters (ratings give badges only, no background) */
+export const achievementIcon = (key: string) => (key.startsWith('method:') ? methodById(key.slice(7)).icon : 'drop');
 
 export interface UnlockedTheme { key: string; ach: string; tier: Tier; icon: string; label: string; look?: 'glass' }
 
@@ -154,7 +155,7 @@ export function buildCard(p: Profile, featured: { key: string; badge: BadgeLite 
   if ('ach' in theme && themeLevel) earned[theme.ach] = themeLevel;
   return {
     v: 2,
-    name: p.name.trim() || (tg ? '@' + tg : 'Без имени'),
+    name: p.name.trim() || (tg ? '@' + tg : tr('Без имени')),
     username: telegram && tg ? tg : undefined,
     about: p.about.trim() || undefined,
     photo: photo && /^https:\/\//.test(photo) ? photo : undefined,
@@ -207,13 +208,46 @@ export function cleanCard(raw: unknown): CardData | null {
 /* ---------- sharing ---------- */
 
 /** Store the card on the server: one card per account, the link stays the same. null — failed (needs Telegram). */
+/**
+ * What the card shows as a Telegram widget (worker/src/cardwidget.ts), in the app's language: the server draws the
+ * background from the card it verified, the words come from here. Badges carry the kind of their medal.
+ */
+export interface CardWidgetView { n: string; u?: string; t?: string; a?: string; b: [string, string, string][]; s: [string, string][]; l?: string }
+export function cardWidgetView(c: CardData, link?: string): CardWidgetView {
+  const v = cardView(c);
+  const tierOf = (detail: string) => (Object.keys(TIER_LABEL) as Tier[]).find((t) => TIER_LABEL[t] === detail);
+  const kind = (b: BadgeLite) => (b.kind === 'achieve' ? ({ bronze: 'b', silver: 's', gold: 'g', volume: 'v', diamond: 'd' } as const)[tierOf(b.detail) ?? 'silver'] : 'o');
+  const title = 'base' in v.theme ? secretTitle(v.theme.base) || undefined : v.theme.title;
+  return {
+    n: c.name, u: c.username, t: title, a: c.about,
+    b: v.badges.map((b) => [b.title, [trValue(b.detail), b.year].filter(Boolean).join(' · '), kind(b)]),
+    s: c.setup.map((g) => [catById(g.cat).one, g.name]),
+    l: link,
+  };
+}
+/** the background that cannot be a widget: the glass of coffee (500 L) is a 3D scene */
+export const cardIsGlass = (c: CardData) => { const t = cardView(c).theme; return 'tier' in t && t.look === 'glass'; };
+
+/** Send the card to the chat with the bot as a widget; null when it went, otherwise the reason */
+export async function sendCardWidget(c: CardData, link: string): Promise<string | null> {
+  const initData = platform.initData();
+  if (!RATINGS_API || !initData) return tr('Работает только в Telegram');
+  try {
+    const r = await fetch(`${RATINGS_API}/cards/widget`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, view: cardWidgetView(c, link), lang: getLocale() }) });
+    const j = await r.json().catch(() => ({}));
+    return j.ok ? null : j.reason === 'glass' ? tr('фон «Стакан» нельзя отправить карточкой') : String(j.reason ?? j.error ?? r.status);
+  } catch { return tr('нет связи с сервером'); }
+}
+
 export async function storeCard(card: CardData): Promise<string | null> {
   const initData = platform.initData();
   if (!RATINGS_API || !initData) return null;
   const { earned: _e, no: _n, granted: _g, ...body } = card; // the server decides these
   void _e; void _n; void _g;
   try {
-    const r = await fetch(`${RATINGS_API}/cards`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, card: body }) });
+    // the view goes along: card widgets already sent (to friends too) redraw with the new profile
+    const r = await fetch(`${RATINGS_API}/cards`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, card: body, view: cardWidgetView(card) }) });
     if (!r.ok) return null;
     const { id } = await r.json();
     return typeof id === 'string' ? id : null;
@@ -231,12 +265,12 @@ export async function loadCard(id: string): Promise<CardData | null> {
 /** Text that goes to the chat with the link */
 export function cardText(c: CardData) {
   const v = cardView(c);
-  const lines = [`☕ ${c.name}${c.username ? ` (@${c.username})` : ''} — профиль в Brewbook`];
+  const lines = [tr('☕ {0}{1} — профиль в Brewbook', c.name, c.username ? ` (@${c.username})` : '')];
   if (c.about) lines.push(c.about);
   if ('tier' in v.theme) lines.push(`🏅 ${v.theme.title}`);
   if ('special' in v.theme) lines.push(`⌘ ${v.theme.title}`);
   if ('rare' in v.theme) lines.push(`🌱 ${v.theme.title}`);
   if (v.badges.length) lines.push(v.badges.map((b) => b.title).join(' · '));
-  if (c.setup.length) lines.push('', 'Сетап:', ...c.setup.map((g) => `• ${g.name}`));
+  if (c.setup.length) lines.push('', tr('Сетап:'), ...c.setup.map((g) => `• ${g.name}`));
   return lines.join('\n');
 }

@@ -2,7 +2,7 @@
 the style is a profile card — choosing another card turns it off, choosing it again on; a friend's shared card in
 this style shows their profile in it, and the app turns back on leaving it."""
 import asyncio, json
-from common import OUT, URL, async_playwright, check, done, local, page
+from common import OUT, URL, async_playwright, check, done, local, page, LOCALE
 
 src = open('card.py').read().split('async def main')[0]
 ns = {'__file__': 'card.py'}; exec(src, ns)
@@ -67,6 +67,9 @@ async def main():
         # the card turns it off and on
         await pg.click('.tabbar >> text=Профиль'); await pg.wait_for_timeout(500)
         check(await V('.pcard.base-phosphor .pcard-prompt').count() == 1, 'the own card is the green monitor')
+        f1 = await V('.pcard.base-phosphor .pcard-fish').inner_text(); await pg.wait_for_timeout(800)
+        f2 = await V('.pcard.base-phosphor .pcard-fish').inner_text()
+        check(await V('.pcard.base-phosphor .pcard-avatar').count() == 0 and f1 != f2 and '|' in f1, 'a fish swimming in a glass takes the place of the avatar')
         await V('.my-card-actions button:has-text("Настроить")').click(); await pg.wait_for_timeout(500)
         tile = V('.theme-pick.base-phosphor')
         check(await tile.count() == 1 and await tile.get_attribute('aria-pressed') == 'true', '«Фосфор» is among the backgrounds, chosen')
@@ -82,7 +85,7 @@ async def main():
 
         # on start the style comes from this device's own setting, before the data is read: no plain flash
         # (a fresh page with what the app saved: reloading a file:// page in Chromium now and then loses its storage)
-        ctx = await b.new_context(viewport={'width': 390, 'height': 844})
+        ctx = await b.new_context(locale=LOCALE, viewport={'width': 390, 'height': 844})
         saved = {**DB, 'profile': {**DB['profile'], 'secrets': ['phosphor'], 'cardTheme': 'phosphor'}}
         await ctx.add_init_script("localStorage.setItem('brewbook.db.v1', " + json.dumps(json.dumps(saved)) + "); localStorage.setItem('brewbook.appearance', '{\"theme\":\"auto\",\"contrast\":false,\"style\":\"phosphor\"}')")
         ps = await ctx.new_page()
@@ -97,6 +100,7 @@ async def main():
         await mock(pv, [])
         await pv.reload(); await pv.wait_for_timeout(1200)
         check(await pv.locator('.pcard.base-phosphor:visible').count() == 1 and await pv.evaluate(style) == 'phosphor', 'a shared «Фосфор» card shows the profile in the style')
+        check(await pv.locator('.pcard.base-phosphor .pcard-fish:visible').count() == 1, 'the friend sees the fish too')
         await pv.screenshot(path=str(OUT / 'phosphor-shared.png'))
         await pv.evaluate('window.__tgBack()'); await pv.wait_for_timeout(400)
         check(await pv.evaluate(style) is None, 'back from it, the friend’s app is as it was')
@@ -123,11 +127,33 @@ async def main():
         b2 = await pw.evaluate(on)
         check('Полка' in (a or '') and 'Дневник' in (b2 or ''), f'F3 and F2 open the shelf and the journal ({a!r}, {b2!r})')
         check(await pw.locator('.placeholder-art:visible').count() == 1, 'the empty half shows a picture in symbols')
+        await pw.keyboard.press('F4'); await pw.wait_for_timeout(500)
+        t1 = await pw.locator('.coffee-tree .bonsai:visible').inner_text(); await pw.wait_for_timeout(900)
+        t2 = await pw.locator('.coffee-tree .bonsai:visible').inner_text()
+        cap = await pw.locator('.coffee-tree figcaption:visible').inner_text()
+        check(t1 != t2 and 'ДЕРЕВО КОФЕМАНА' in cap, f'the profile: a coffee tree swaying in the wind ({cap.splitlines()[0]})')
+        await pw.screenshot(path=str(OUT / 'phosphor-tree.png'))
         await pw.screenshot(path=str(OUT / 'phosphor-wide.png'))
         check(not ew, f'no page errors (wide) {ew[:3]}')
         pn, en = await page(b, width=1280, height=800, db=DB)
         await pn.keyboard.press('F3'); await pn.wait_for_timeout(300)
         check('Заварить' in (await pn.evaluate(on) or ''), 'in the plain style F-keys stay the browser’s')
+
+        # frames sit inside the box edge (a framed box lines up with an unframed one), the card has all four sides
+        pf, ef = await page(b, width=390, height=844, db={**DB, 'profile': {**DB['profile'], 'secrets': ['phosphor'], 'cardTheme': 'phosphor'}})
+        await pf.click('.tabbar >> text=Профиль'); await pf.wait_for_timeout(600)
+        geo = await pf.evaluate("""() => { const v = (s) => [...document.querySelectorAll(s)].find((e) => e.getClientRects().length), c = getComputedStyle(v('.pcard')), g = getComputedStyle(v('.group'));
+          const card = v('.pcard').getBoundingClientRect(), btn = v('.my-card-actions .btn').getBoundingClientRect();
+          return [g.borderImageOutset, c.borderBottomWidth, c.borderImageSource.slice(0, 20), Math.round(card.left - btn.left)]; }""")
+        check(geo[0] == '0' and geo[1] == '10px' and geo[2].startswith('url(') and geo[3] == 0, f'frames inside the edges, the card framed on all sides and lined up with the buttons {geo}')
+        check(not ef, f'no page errors (frames) {ef[:3]}')
+
+        # Telegram on a Mac in full screen: its bar is above the app, the room it reports is not left empty
+        mac = TG.replace("platform: 'ios'", "platform: 'macos'") + "\ndocument.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--tg-content-safe-area-inset-top', '100px'));"
+        pm, em = await page(b, width=1280, height=800, db=DB, init=mac)
+        await mock(pm, []); await pm.reload(); await pm.wait_for_timeout(900)
+        top = await pm.evaluate("() => [document.documentElement.dataset.tgos, Math.round(document.querySelector('.topbar, .side').getBoundingClientRect().top)]")
+        check(top == ['macos', 0], f'no empty band over the app in Telegram for macOS {top}')
 
         # reduced motion: no tube flash or typing, a short fade; any key skips
         pr, er = await page(b, db=DB)

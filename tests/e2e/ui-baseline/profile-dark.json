@@ -597,20 +597,6 @@
 "w": 358,
 "x": 0
 },
-"[Мои рецепты1] div.section-head › button.icon-btn › svg": {
-"bg": "rgba(0, 0, 0, 0)",
-"border": "",
-"gap": 9,
-"h": 22,
-"opacity": "1",
-"outline": "",
-"pad": "0px",
-"radius": "0px",
-"shadow": "",
-"stroke": "rgb(104, 194, 148) 1.8px rgb(104, 194, 148)",
-"w": 22,
-"x": 9
-},
 "[Мои рецепты1] div.section-head › button.section-fold › h2 \"Мои рецепты\"": {
 "align": "center",
 "bg": "rgba(0, 0, 0, 0)",
@@ -661,23 +647,10 @@
 "w": 16,
 "x": 128.5
 },
-"[Мои рецепты1] section.section.foldable.open › div.section-head › button.icon-btn": {
-"bg": "rgba(0, 0, 0, 0)",
-"border": "",
-"gap": -35,
-"h": 40,
-"opacity": "1",
-"outline": "",
-"pad": "1px 6px",
-"radius": "12px",
-"shadow": "",
-"w": 40,
-"x": 330
-},
 "[Мои рецепты1] section.section.foldable.open › div.section-head › button.section-fold": {
 "bg": "rgba(0, 0, 0, 0)",
 "border": "",
-"gap": 39,
+"gap": 22,
 "h": 18,
 "opacity": "1",
 "outline": "",
@@ -1993,7 +1966,7 @@
 "nav.tabbar": {
 "bg": "rgb(26, 32, 28)",
 "border": "1px rgba(255, 255, 255, 0.08)",
-"gap": -1529.5,
+"gap": -1507.5,
 "h": 66.5,
 "opacity": "1",
 "outline": "",

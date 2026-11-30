@@ -1181,7 +1181,7 @@ export const EN: Record<string, string> = {
   "шаг": "step",
   "шага": "steps",
   "шагов": "steps",
-  "Свои схемы проливов: выберите метод и поменяйте шаги, граммы и время. Рецепт появится на экране метода, по нему пойдёт таймер.": "Your own pour schedules: pick a method and change the steps, grams and times. The recipe shows up on the method screen and the timer follows it.",
+  "Свои схемы проливов создаются на экране метода: «Заварить» → метод → «Свой рецепт». Здесь собраны все они.": "Your own pour schedules are made on a method's screen: «Brew» → method → «Own recipe». They are all gathered here.",
   "Примеры": "Samples",
   "Для наглядности добавлены пачки на полке, заварки и оборудование с пометкой «пример».": "To show how things work, there are packs on the shelf, brews and gear marked «sample».",
   "Удалить все примеры?": "Delete all samples?",

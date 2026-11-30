@@ -5,8 +5,7 @@ import { fmtMass, grinderMileage, GRIND_TYPES, guessGrindType } from '../data/gr
 import { CLOUD_LIMITS } from '../platform/types';
 import { useEffect, useState } from 'react';
 import { fetchStats, myTelegramId, ratingsEnabled } from '../data/ratings';
-import { allMethods, fmtNum, methodById } from '../data/methods';
-import { recipeFromStandard } from '../data/recipes';
+import { fmtNum, methodById } from '../data/methods';
 import { GEAR_CATS, catById, type Gear } from '../data/gear';
 import { BADGE_KINDS, CHAMPIONSHIPS, PLACES, Q_TYPES, SCA_EXTRA, SCA_LEVELS, SCA_MODULES, type Badge } from '../data/badges';
 import { BadgeChip } from '../ui/Badges';
@@ -64,7 +63,6 @@ export function Profile() {
     fetchStats(id).then((st) => { if (st) setRatingStats(st); });
   }, [setRatingStats]);
 
-  const [pickMethod, setPickMethod] = useState(false);
   const sel = useSelected();
   const layoutInfo = useLayoutMode();
   const look = useAppearance();
@@ -120,16 +118,8 @@ export function Profile() {
       </Section>
 
       {/* after the equipment, folded: there can be many */}
-      <Section title={tr('Мои рецепты')} fold="recipes" count={store.custom.length || undefined} open={pickMethod} aside={
-        <button type="button" className="icon-btn" onClick={() => setPickMethod((v) => !v)} aria-label={tr('Новый рецепт')}><Icon name="plus" /></button>
-      } plain>
-        {pickMethod && (
-          <div className="chips pick-method">
-            {allMethods().map((m) => (
-              <button type="button" key={m.id} className="chip" onClick={() => { setPickMethod(false); push({ name: 'recipeEdit', isNew: true, recipe: recipeFromStandard(m.id, uid()) }); }}>{m.name}</button>
-            ))}
-          </div>
-        )}
+      {/* here the recipes are only listed and opened; a new one is made on its method's screen («Свой рецепт») */}
+      <Section title={tr('Мои рецепты')} fold="recipes" count={store.custom.length || undefined} plain>
         {store.custom.length > 0 ? (
           <div className="group">
             {store.custom.map((r) => {
@@ -142,8 +132,8 @@ export function Profile() {
               );
             })}
           </div>
-        ) : !pickMethod && (
-          <p className="muted pad">{tr('Свои схемы проливов: выберите метод и поменяйте шаги, граммы и время. Рецепт появится на экране метода, по нему пойдёт таймер.')}</p>
+        ) : (
+          <p className="muted pad">{tr('Свои схемы проливов создаются на экране метода: «Заварить» → метод → «Свой рецепт». Здесь собраны все они.')}</p>
         )}
       </Section>
 

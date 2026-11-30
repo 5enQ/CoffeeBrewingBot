@@ -77,10 +77,15 @@ async def main():
         check(fg == 'rgb(0, 0, 0)', f'contrast + light: pure black text ({fg})')
 
         # all of it survives a reload; folds remember their state
-        # under load (Страж runs suites side by side) the app can take longer than a fixed wait to come back
+        # Chromium hands localStorage writes to its storage service in batches: a reload right after a write can land
+        # before the batch (under load all four checks below then read «forgotten»); people do not reload within 0.2 s
+        await pg.wait_for_timeout(1500)
+        # under load the app can take longer than a fixed wait to come back
         await pg.reload(); await pg.wait_for_selector('.tabbar', timeout=15000); await pg.wait_for_timeout(300)
-        check(await pg.evaluate('document.documentElement.dataset.theme') == 'light', 'theme: remembered after reload')
-        check(await pg.evaluate('document.documentElement.dataset.contrast') == 'high', 'contrast: remembered after reload')
+        saved = await pg.evaluate("localStorage.getItem('brewbook.appearance')")
+        th = await pg.evaluate('document.documentElement.dataset.theme')
+        check(th == 'light', f'theme: remembered after reload ({th}, saved {saved})')
+        check(await pg.evaluate('document.documentElement.dataset.contrast') == 'high', f'contrast: remembered after reload (saved {saved})')
         await pg.click('.tabbar >> text=Профиль'); await pg.wait_for_timeout(600)
         check(await V('.section-fold:has-text("Мои рецепты")').first.get_attribute('aria-expanded') == 'true', 'folds: an opened section stays open')
         await V('.segmented').first.locator('button').first.click()

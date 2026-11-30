@@ -77,7 +77,8 @@ async def main():
         check(fg == 'rgb(0, 0, 0)', f'contrast + light: pure black text ({fg})')
 
         # all of it survives a reload; folds remember their state
-        await pg.reload(); await pg.wait_for_timeout(700)
+        # under load (Страж runs suites side by side) the app can take longer than a fixed wait to come back
+        await pg.reload(); await pg.wait_for_selector('.tabbar', timeout=15000); await pg.wait_for_timeout(300)
         check(await pg.evaluate('document.documentElement.dataset.theme') == 'light', 'theme: remembered after reload')
         check(await pg.evaluate('document.documentElement.dataset.contrast') == 'high', 'contrast: remembered after reload')
         await pg.click('.tabbar >> text=Профиль'); await pg.wait_for_timeout(600)

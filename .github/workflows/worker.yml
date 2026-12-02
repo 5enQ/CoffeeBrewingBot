@@ -16,6 +16,8 @@ jobs:
     env:
       # optional, see the «Bug report hand-over token» step
       GH_ISSUES_TOKEN: ${{ secrets.GH_ISSUES_TOKEN }}
+      # optional, see the «Advice rules upload token» step
+      ADVICE_TOKEN: ${{ secrets.ADVICE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,6 +53,15 @@ jobs:
         if: env.GH_ISSUES_TOKEN != ''
         working-directory: worker
         run: echo "$GH_ISSUES_TOKEN" | npx -y wrangler@4 secret put GH_ISSUES_TOKEN
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # optional: the private advice repository uploads its rules with this token (POST /advice/rules);
+      # the same value is its secret ADVICE_TOKEN (docs/advice-rules.md)
+      - name: Advice rules upload token
+        if: env.ADVICE_TOKEN != ''
+        working-directory: worker
+        run: echo "$ADVICE_TOKEN" | npx -y wrangler@4 secret put ADVICE_TOKEN
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

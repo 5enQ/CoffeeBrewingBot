@@ -16,6 +16,7 @@ import { Icon, MethodIcon } from '../ui/icons';
 import { Button, Chips, Field, Row, SampleTag, Screen, Section, Segmented } from '../ui/kit';
 import { DESKTOP_MIN, useLayoutMode } from '../layout';
 import { Panel, OwnerChecks, TesterPanel } from './TesterPanel';
+import { SupportBlock } from '../ui/SupportBlock';
 import { useStats } from '../data/stats';
 import { explainRefusal, remindersAvailable, testReminder } from '../data/remind';
 import { adminCall, adminStatus, type AdminData, type CrawlUsage, type GrantInfo, type SiteInfo } from '../data/lookup';
@@ -198,6 +199,8 @@ export function Profile() {
             : <p className="muted pad">{tr('Растяните окно приложения пошире — включится раскладка для компьютера.')}</p>
         )}
       </Section>
+
+      <SupportBlock />
 
       <Section title={tr('О приложении')}>
         <Row label={tr('Платформа')} value={{ telegram: 'Telegram', web: tr('Браузер'), native: tr('Приложение') }[platform.kind]} />

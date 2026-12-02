@@ -14,6 +14,7 @@ import { brewBeanIds, brewSca } from '../data/cva';
 import { MethodIcon, Icon } from '../ui/icons';
 import { catById } from '../data/gear';
 import { AuthorBlock } from '../ui/Badges';
+import { AdviceBlock } from '../ui/AdviceBlock';
 import { RateBlock, plural } from '../ui/RateBlock';
 import { Button, Chips, Empty, Row, SampleTag, Screen, Section, Stars } from '../ui/kit';
 import { beanMeta, beanTitle, brewBeanTitle, dripAsBean } from './beanUtils';
@@ -207,6 +208,8 @@ export function BrewDetail({ id, fresh }: { id: string; fresh?: boolean }) {
           ))}
         </div>
       </Section>
+
+      <AdviceBlock brew={b} bean={bean} />
 
       {b.descriptors.length > 0 && (
         <Section title={tr('Дескрипторы')} plain>

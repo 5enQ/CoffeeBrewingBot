@@ -1,6 +1,7 @@
 """A stand-in for the Bot API's widget calls (the worker's TG_API in tests/server/run.sh).
 
-sendMessage (the release notes to testers) is taken, GET /sent lists what it got.
+sendMessage (the release notes to testers) is taken, GET /sent lists what it got; Stars calls (createInvoiceLink,
+answerPreCheckoutQuery, refundStarPayment) are taken too, GET /bodies lists every call with its body.
 Everything else answers as Telegram does to a fake token (401), except sendWidget, which follows /control:
   'unknown' (the default) — 401 like the rest; 'refuse' — 400 INPUT_MEDIA_WIDGET_NOT_ALLOWED, as production does since
   2026-11-13; 'allow' — a sent widget. GET /calls lists the methods called, so a test can see what reached Telegram.
@@ -8,7 +9,7 @@ Everything else answers as Telegram does to a fake token (401), except sendWidge
 import json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-state = {'widgets': 'unknown', 'calls': [], 'sent': [], 'msg': 100}
+state = {'widgets': 'unknown', 'calls': [], 'sent': [], 'bodies': [], 'msg': 100}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -21,15 +22,20 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/calls': return self.send(200, state['calls'])
         if self.path == '/sent': return self.send(200, state['sent'])
+        if self.path == '/bodies': return self.send(200, state['bodies'])
         self.send(404, {})
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
         if self.path == '/control':
-            state.update(json.loads(body or b'{}')); state['calls'] = []; state['sent'] = []
+            state.update(json.loads(body or b'{}')); state['calls'] = []; state['sent'] = []; state['bodies'] = []
             return self.send(200, {'ok': True})
         method = self.path.rsplit('/', 1)[-1]
         state['calls'].append(method)
+        state['bodies'].append([method, json.loads(body or b'{}')])
+        # Stars: invoices, the answer before paying, refunds — all taken
+        if method == 'createInvoiceLink': return self.send(200, {'ok': True, 'result': 'https://t.me/$invoice-' + str(len(state['bodies']))})
+        if method in ('answerPreCheckoutQuery', 'refundStarPayment'): return self.send(200, {'ok': True, 'result': True})
         if method == 'sendMessage':
             state['msg'] += 1; state['sent'].append(json.loads(body or b'{}'))
             return self.send(200, {'ok': True, 'result': {'message_id': state['msg']}})

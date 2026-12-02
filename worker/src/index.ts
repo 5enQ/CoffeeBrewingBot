@@ -28,6 +28,9 @@ import { fetchPage } from './fetch';
 import { PARSER_VERSION, parsePage } from './parse';
 import { langOf, say, type Lang } from './lang.ts';
 import type { CardView } from './cardwidget.ts';
+import { readInput } from './advice.ts';
+import { PAY_SUPPORT, SUPPORT_MAX, TERMS, tellUser } from './pay.ts';
+import { api as tgApi, setTelegramApi } from './widget.ts';
 // the release notes testers get from the bot (release.ts); bundled as text (wrangler.toml [[rules]])
 import CHANGELOG from '../../CHANGELOG.md';
 
@@ -55,6 +58,8 @@ export interface Env {
   OWNER_IDS?: string;
   /** tests only: a stand-in for the Bot API (widget calls go there) */
   TG_API?: string;
+  /** the private advice repository uploads its rules with it (POST /advice/rules) */
+  ADVICE_TOKEN?: string;
   /** Workers AI (wrangler.toml [ai]); absent in local tests (wrangler dev --local) */
   AI?: AiBinding;
   /** local tests only: route crawler requests through a fixture server */
@@ -186,6 +191,7 @@ export default {
     const h = cors(env, req);
     env.WORKER_ORIGIN ??= new URL(req.url).origin;
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
+    setTelegramApi(env.TG_API);
     announce(env, ctx);
     const url = new URL(req.url);
 
@@ -326,6 +332,37 @@ export default {
       return json({ id: cid }, 200, h);
     }
 
+    // ---- paid: «Как сделать лучше» by subscription, support of the project (Telegram Stars) ----
+    // the rules come from the private repository (its workflow, with the upload token); nobody else can read or set them
+    if (req.method === 'POST' && url.pathname === '/advice/rules') {
+      const auth = req.headers.get('Authorization') ?? '';
+      if (!env.ADVICE_TOKEN || auth !== `Bearer ${env.ADVICE_TOKEN}`) return json({ error: 'forbidden' }, 403, h);
+      let rules: unknown;
+      try { rules = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
+      const r = await accounts().setAdviceRules(rules);
+      return json(r, r.ok ? 200 : 400, h);
+    }
+    if (req.method === 'POST' && (url.pathname === '/advice' || url.pathname === '/pay/invoice')) {
+      let body: { initData?: string; brew?: unknown; what?: unknown; amount?: unknown; lang?: unknown };
+      try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
+      const user = await verifyInitData(body.initData ?? '', env.BOT_TOKEN, 7 * 86_400);
+      if (!user) return json({ error: 'unauthorized' }, 401, h);
+      const lang = langOf(body.lang);
+      if (url.pathname === '/advice') {
+        const input = readInput(body.brew);
+        if (!input) return json({ error: 'bad brew' }, 400, h);
+        const r = await accounts().getAdvice('tg', user.id, input, lang);
+        return json(r, 'error' in r ? 404 : 200, h);
+      }
+      const amount = Math.round(Number(body.amount));
+      const what = body.what === 'sub' ? { kind: 'sub' as const } : body.what === 'sup' && amount >= 1 && amount <= SUPPORT_MAX ? { kind: 'sup' as const, amount } : null;
+      if (!what) return json({ error: 'bad request' }, 400, h);
+      // the payment comes back to the webhook: make sure it listens for it
+      await ensureWebhook(env, url.origin);
+      const link = await accounts().invoice('tg', user.id, what, lang);
+      return link ? json({ link }, 200, h) : json({ error: 'telegram refused' }, 502, h);
+    }
+
     // ---- testers: the checklist, answers on it, bug reports to the owner ----
     if (req.method === 'POST' && url.pathname === '/tester') {
       let body: { initData?: string; action?: string; item?: string; state?: string; text?: string; image?: string; context?: string; on?: boolean };
@@ -447,6 +484,16 @@ export default {
       if (!owners(env).includes(user.id)) return json({ error: 'forbidden' }, 403, h);
       // numbers about the app: counts only, no people in them
       if (body.action === 'metrics') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).metrics(), 200, h);
+      // payments: the list, and a refund (Telegram returns the Stars; the payment stops counting)
+      if (body.action === 'payments') return json({ payments: await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).payments() }, 200, h);
+      if (body.action === 'refund') {
+        const b = body as unknown as { charge?: string; tg?: string };
+        if (!b.charge || !/^\d{1,20}$/.test(String(b.tg ?? ''))) return json({ error: 'bad request' }, 400, h);
+        const r = await tgApi(env.BOT_TOKEN, 'refundStarPayment', { user_id: Number(b.tg), telegram_payment_charge_id: b.charge });
+        if (!r.ok) return json({ error: r.description ?? 'telegram refused' }, 502, h);
+        await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).refunded(b.charge);
+        return json({ ok: true }, 200, h);
+      }
       // the release notes of the version running now, to every tester again (the first time goes by itself)
       if (body.action === 'announce') return json(await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all')).announceRelease(env.VERSION ?? '', CHANGELOG, true), 200, h);
       // whether Telegram lets the bot send widgets, tried now rather than at the daily check
@@ -577,7 +624,8 @@ async function webhookSecret(env: Env) {
 async function ensureWebhook(env: Env, origin: string) {
   if (!env.BOT_TOKEN || /localhost|127\.0\.0\.1/.test(origin)) return;
   const api = `https://api.telegram.org/bot${env.BOT_TOKEN}`;
-  const want = ['callback_query', 'widget_query'];
+  // messages: payments (successful_payment, refunded_payment) and /paysupport, /terms; pre_checkout_query: the check before paying
+  const want = ['callback_query', 'widget_query', 'pre_checkout_query', 'message'];
   try {
     const info = await (await fetch(`${api}/getWebhookInfo`)).json() as { result?: { url?: string; allowed_updates?: string[] } };
     const url = `${origin}/tg`;
@@ -639,7 +687,54 @@ async function handOver(env: Env, rid: string): Promise<{ url?: string; error?: 
 async function telegramUpdate(req: Request, env: Env): Promise<Response> {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await webhookSecret(env)) return new Response('forbidden', { status: 403 });
   const u = await req.json().catch(() => null) as { callback_query?: { id: string; data?: string; from: { id: number }; message?: { chat: { id: number }; message_id: number } };
-    widget_query?: { id: string; data?: string; from: { id: number } } } | null;
+    widget_query?: { id: string; data?: string; from: { id: number } };
+    pre_checkout_query?: { id: string; from: { id: number; language_code?: string }; currency: string; total_amount: number; invoice_payload: string };
+    message?: { message_id: number; chat: { id: number; type: string }; from?: { id: number; language_code?: string; username?: string; first_name?: string }; text?: string;
+      successful_payment?: { currency: string; total_amount: number; invoice_payload: string; telegram_payment_charge_id: string; subscription_expiration_date?: number; is_recurring?: boolean };
+      refunded_payment?: { telegram_payment_charge_id: string } } } | null;
+  const accs = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('all'));
+  // Stars: the check before paying — at once (Telegram waits 10 s), from our own records only
+  const pc = u?.pre_checkout_query;
+  if (pc) {
+    const err = await accs.preCheckout(String(pc.from.id), pc.invoice_payload, pc.currency, pc.total_amount);
+    const lang = langOf(pc.from.language_code);
+    await tgApi(env.BOT_TOKEN, 'answerPreCheckoutQuery', err ? { pre_checkout_query_id: pc.id, ok: false,
+      error_message: err === 'old price' ? say(lang, 'Цена изменилась — откройте оплату ещё раз', 'The price changed — open the payment again') : say(lang, 'Этот счёт не подходит — откройте оплату в приложении ещё раз', 'This invoice does not fit — open the payment in the app again') }
+      : { pre_checkout_query_id: pc.id, ok: true });
+    return new Response('ok');
+  }
+  const msg = u?.message;
+  if (msg?.successful_payment && msg.from) {
+    const sp = msg.successful_payment;
+    const r = await accs.paid(String(msg.from.id), sp.invoice_payload, sp.total_amount, sp.telegram_payment_charge_id, sp.subscription_expiration_date);
+    if (r?.kind === 'sub' && !r.renewal) {
+      const d = new Date(r.until).toLocaleDateString(r.lang === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'long' });
+      await tellUser(env.BOT_TOKEN, msg.chat.id, say(r.lang, `Подписка «Советы» оформлена до ${d}. Советы появятся под каждой оценённой заваркой — «Как сделать лучше».`,
+        `The «Advice» subscription is on until ${d}. Advice appears under every rated brew — «How to make it better».`));
+    } else if (r?.kind === 'sup') {
+      const names = { bronze: ['бронзовый', 'bronze'], silver: ['серебряный', 'silver'], gold: ['золотой', 'gold'], diamond: ['бриллиантовый', 'diamond'] } as const;
+      await tellUser(env.BOT_TOKEN, msg.chat.id, say(r.lang, 'Спасибо, что поддержали Brewbook! ☕', 'Thank you for supporting Brewbook! ☕')
+        + (r.tier && r.newTier ? '\n\n' + say(r.lang, `Ваш значок мецената теперь ${names[r.tier][0]} — он уже в профиле.`, `Your patron badge is now ${names[r.tier][1]} — it is in your profile.`) : ''));
+    }
+    if (!r) await toOwners(env, `⚠️ Оплата не сопоставлена: ${sp.total_amount} ⭐, ${sp.invoice_payload}, charge ${sp.telegram_payment_charge_id}`, null);
+    return new Response('ok');
+  }
+  if (msg?.refunded_payment) { await accs.refunded(msg.refunded_payment.telegram_payment_charge_id); return new Response('ok'); }
+  // the commands Telegram asks every selling bot to answer
+  const cmd = msg?.chat.type === 'private' ? msg.text?.trim().split(/[\s@]/)[0] : undefined;
+  if (msg && (cmd === '/paysupport' || cmd === '/terms')) {
+    const lang = langOf(msg.from?.language_code);
+    await tellUser(env.BOT_TOKEN, msg.chat.id, cmd === '/terms' ? TERMS(lang) : PAY_SUPPORT(lang));
+    if (cmd === '/paysupport' && msg.from) await accs.supportWait(String(msg.from.id));
+    return new Response('ok');
+  }
+  // the message after /paysupport (within an hour) goes to the owner, with who wrote it
+  if (msg?.chat.type === 'private' && msg.from && msg.text && !msg.text.startsWith('/') && await accs.supportTaken(String(msg.from.id))) {
+    const who = msg.from.username ? `@${msg.from.username}` : `${msg.from.first_name ?? ''} (tg://user?id=${msg.from.id})`;
+    await toOwners(env, `💬 Вопрос об оплате от ${who}, id ${msg.from.id}:\n\n${msg.text.slice(0, 3000)}\n\nПлатежи и возврат — запрос /admin payments / refund.`, null);
+    await tellUser(env.BOT_TOKEN, msg.chat.id, say(langOf(msg.from.language_code), 'Передал разработчику. Он ответит вам в Telegram.', 'Passed on to the developer. They will answer you in Telegram.'));
+    return new Response('ok');
+  }
   // a button on the cold brew card: answer at once (the card waits 15 s at most), then do it
   const wq = u?.widget_query;
   if (wq) {

@@ -15,6 +15,8 @@ import { api, deleteMessage, editWidget, lookFields, probeWidget, sendWidget, se
 import { langOf, say, type Lang } from './lang.ts';
 import { cardWidgetData, editProfileCard, iconOf, lookOf, sendProfileCard, type CardView } from './cardwidget.ts';
 import { releaseMessage, releaseNotes } from './release.ts';
+import { advise, checkRules, type AdviceInput, type Advice, type Rules } from './advice.ts';
+import { invoiceLink, patronTier, readPayload, SUB_PERIOD, SUB_PRICE, TRIAL, type Payload, type PatronTier } from './pay.ts';
 import { TELEGRAM_APP, TELEGRAM_BOT } from '../../src/config.ts';
 
 /** what the app asks for with a cold brew reminder: a card in the chat (widget.ts) for this brew */
@@ -24,7 +26,9 @@ export interface AccountStats extends Stats { account: string; at: number; diamo
   /** roles offered to this person that wait for their answer (see INVITE) */
   invites?: string[];
   /** false while Telegram refuses widgets to the bot: the app hides the live cards (widget.ts widgetsRefused) */
-  widgets?: boolean }
+  widgets?: boolean;
+  /** paid things (paidState): advice rules are loaded; the subscription's end, ms; free advice left */
+  advice?: boolean; sub?: number; trialLeft?: number }
 
 /** roles that are offered, not given: the person agrees first (testing may collect more data from them) */
 export const INVITE = ['beta'] as const;
@@ -45,7 +49,7 @@ export const SPECIAL = ['dev', 'beta', 'tester', 'lighthouse'] as const;
 export interface Who { username?: string; name?: string }
 const TEST_NO = 0;
 
-const KEY = /^(method:[a-z0-9_-]{1,40}|liters|ratings)$/i;
+const KEY = /^(method:[a-z0-9_-]{1,40}|liters|ratings|patron)$/i;
 const id = (n: number) => {
   const abc = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => abc[b % abc.length]).join('');
@@ -92,6 +96,13 @@ export class Accounts extends DurableObject<Env> {
     // testers: whether the bot writes about new versions (on unless turned off), and the language of the app they use
     try { sql.exec('ALTER TABLE account ADD COLUMN notes_off INTEGER'); } catch { /* already there */ }
     try { sql.exec('ALTER TABLE account ADD COLUMN lang TEXT'); } catch { /* already there */ }
+    // payments in Telegram Stars (pay.ts): every one, by Telegram's charge id; the subscription's end; brews advised on
+    sql.exec(`CREATE TABLE IF NOT EXISTS payment (charge TEXT PRIMARY KEY, account TEXT NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL,
+      at INTEGER NOT NULL, until INTEGER, refunded INTEGER)`);
+    sql.exec('CREATE INDEX IF NOT EXISTS payment_account ON payment (account)');
+    sql.exec('CREATE TABLE IF NOT EXISTS subscription (account TEXT PRIMARY KEY, until INTEGER NOT NULL, charge TEXT)');
+    sql.exec('CREATE TABLE IF NOT EXISTS advice_brew (account TEXT NOT NULL, brew TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account, brew))');
+    sql.exec('CREATE TABLE IF NOT EXISTS advice_rules (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, at INTEGER NOT NULL)');
     // one-time migrations, gated by the schema version (the object wakes up often; see CoffeeCatalog)
     sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     if (!sql.exec("SELECT 1 FROM meta WHERE key = 'schema'").toArray().length) {
@@ -262,7 +273,7 @@ export class Accounts extends DurableObject<Env> {
     }
     const out: AccountStats = { ...s, account: acc.id, at: Date.now(), diamondNo: no, grants: this.grantsOf(acc.id), widgets: !this.widgetsOff() };
     this.sql.exec('UPDATE account SET stats = ? WHERE id = ?', JSON.stringify(out), acc.id);
-    return { ...out, invites: this.invitesOf(acc.id) };
+    return { ...out, ...this.paidState(acc.id), invites: this.invitesOf(acc.id) };
   }
 
   /**
@@ -279,7 +290,7 @@ export class Accounts extends DurableObject<Env> {
     if (!row.stats) return this.recount(acc, ratings);
     const cached = JSON.parse(row.stats) as AccountStats;
     const tester = this.grantsOf(acc.id).includes('tester');
-    return { ...cached, ratings, at: Date.now(), grants: this.grantsOf(acc.id), invites: this.invitesOf(acc.id), widgets: !this.widgetsOff(), diamondNo: tester ? TEST_NO : cached.diamondNo === TEST_NO ? undefined : cached.diamondNo };
+    return { ...cached, ...this.paidState(acc.id), ratings, at: Date.now(), grants: this.grantsOf(acc.id), invites: this.invitesOf(acc.id), widgets: !this.widgetsOff(), diamondNo: tester ? TEST_NO : cached.diamondNo === TEST_NO ? undefined : cached.diamondNo };
   }
 
   /** Brews changed on a device (the first call imports the whole history) and brews deleted there */
@@ -473,7 +484,7 @@ export class Accounts extends DurableObject<Env> {
     if (!row) return null;
     const acc = this.sql.exec<{ stats: string | null; diamond_no: number | null }>('SELECT stats, diamond_no FROM account WHERE id = ?', row.account).one();
     const cached = acc.stats ? JSON.parse(acc.stats) as Stats : { methods: {}, liters: 0, ratings: 0 };
-    const levels = earnedLevels({ ...cached, ratings: await this.ratings(row.account) });
+    const levels = earnedLevels({ ...cached, ratings: await this.ratings(row.account), patron: this.patronBest(row.account) });
     const card = JSON.parse(row.data) as Record<string, unknown>;
     const ach = (Array.isArray(card.ach) ? card.ach : []).filter((k): k is string => typeof k === 'string' && KEY.test(k) && !!levels[k]).slice(0, 3);
     let theme = card.theme as { ach?: string; tier?: Tier; base?: string; special?: string; rare?: string } | undefined;
@@ -633,6 +644,138 @@ export class Accounts extends DurableObject<Env> {
       "SELECT a.note, i.username, i.name FROM account a LEFT JOIN identity i ON i.account = a.id AND i.provider = 'tg' WHERE a.id = ?", acc.id).toArray()[0];
     const parts = [r?.note || r?.name || 'Тестировщик', r?.username ? '@' + r.username : null, `ID ${subject}`].filter(Boolean);
     return { account: acc.id, tg: subject, label: parts.join(' · ') };
+  }
+
+  /* ---------- paid: advice by subscription, support of the project (Telegram Stars, pay.ts) ---------- */
+
+  private rulesCache: { at: number; rules: Rules } | null = null;
+
+  /** the advice rules uploaded from the private repository; null — none yet (the app hides «Как сделать лучше») */
+  private adviceRules(): Rules | null {
+    const row = this.sql.exec<{ data: string; at: number }>('SELECT data, at FROM advice_rules WHERE id = 1').toArray()[0];
+    if (!row) return null;
+    if (this.rulesCache?.at !== row.at) this.rulesCache = { at: row.at, rules: JSON.parse(row.data) as Rules };
+    return this.rulesCache.rules;
+  }
+
+  /** a new rules file: checked, then it replaces the old one at once */
+  setAdviceRules(raw: unknown): { ok: boolean; error?: string; rules?: number; version?: string } {
+    const c = checkRules(raw);
+    if (!c.ok) return { ok: false, error: c.error };
+    this.sql.exec('INSERT INTO advice_rules (id, data, at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, at = excluded.at', JSON.stringify(c.rules), Date.now());
+    return { ok: true, rules: c.rules.rules.length, version: c.rules.version };
+  }
+
+  /** the largest single support payment (Stars), refunds left out: the patron's badge follows it */
+  private patronBest(account: string): number {
+    return this.sql.exec<{ m: number | null }>("SELECT MAX(amount) AS m FROM payment WHERE account = ? AND kind = 'sup' AND refunded IS NULL", account).one().m ?? 0;
+  }
+  private subUntil(account: string): number {
+    return this.sql.exec<{ until: number }>('SELECT until FROM subscription WHERE account = ?', account).toArray()[0]?.until ?? 0;
+  }
+  private trialLeft(account: string): number {
+    return Math.max(0, TRIAL - this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM advice_brew WHERE account = ?', account).one().n);
+  }
+
+  /** what the app shows about paid things: advice on or not, the subscription's end, free advice left, the patron's best */
+  private paidState(account: string) {
+    const patron = this.patronBest(account);
+    return { advice: !!this.adviceRules(), sub: this.subUntil(account) || undefined, trialLeft: this.trialLeft(account), ...(patron ? { patron } : {}) };
+  }
+
+  /**
+   * «Как сделать лучше» for a rated brew. With a subscription — always; without — three brews free (opening the same
+   * brew again is free); then locked. A brew where no rule applies costs nothing.
+   */
+  getAdvice(provider: string, subject: string, input: AdviceInput, lang: Lang):
+    { advice: Advice[]; trialLeft: number; sub?: number } | { locked: true; trialLeft: 0 } | { error: 'no rules' } {
+    const rules = this.adviceRules();
+    if (!rules) return { error: 'no rules' };
+    const acc = this.resolve(provider, subject);
+    const sub = this.subUntil(acc.id);
+    const now = Date.now();
+    const seen = this.sql.exec('SELECT 1 FROM advice_brew WHERE account = ? AND brew = ?', acc.id, input.id).toArray().length > 0;
+    if (sub <= now && !seen && this.trialLeft(acc.id) <= 0) return { locked: true, trialLeft: 0 };
+    const advice = advise(rules, input, lang);
+    if (sub <= now && !seen && advice.length) this.sql.exec('INSERT INTO advice_brew (account, brew, at) VALUES (?, ?, ?)', acc.id, input.id, now);
+    return { advice, trialLeft: this.trialLeft(acc.id), ...(sub > now ? { sub } : {}) };
+  }
+
+  /** the invoice to open in the app: the subscription, or support of the given amount */
+  async invoice(provider: string, subject: string, what: { kind: 'sub' } | { kind: 'sup'; amount: number }, lang: Lang): Promise<string | null> {
+    const acc = this.resolve(provider, subject);
+    if (!this.env.BOT_TOKEN) return null;
+    const p: Payload = what.kind === 'sub' ? { kind: 'sub', account: acc.id } : { kind: 'sup', account: acc.id, amount: what.amount };
+    return invoiceLink(this.env.BOT_TOKEN, p, lang);
+  }
+
+  /**
+   * Telegram asks before taking the Stars (pre_checkout_query, answered within 10 s): the invoice is ours, for this
+   * person, at our price. null — go; otherwise why not.
+   */
+  preCheckout(fromTg: string, payload: string, currency: string, amount: number): string | null {
+    const p = readPayload(payload);
+    if (!p || currency !== 'XTR') return 'bad invoice';
+    if (this.tgOf(p.account) !== fromTg) return 'not yours';
+    if (p.kind === 'sub' && amount !== SUB_PRICE) return 'old price';
+    if (p.kind === 'sup' && amount !== p.amount) return 'bad amount';
+    return null;
+  }
+
+  /**
+   * The Stars arrived (successful_payment; each renewal of the subscription comes the same way): recorded once by
+   * Telegram's charge id. Answers what to thank for: the subscription's end, or the patron's new badge.
+   */
+  paid(fromTg: string, payload: string, amount: number, charge: string, expires?: number):
+    { kind: 'sub'; until: number; renewal: boolean; lang: Lang } | { kind: 'sup'; amount: number; tier: PatronTier | null; newTier: boolean; lang: Lang } | null {
+    const p = readPayload(payload);
+    if (!p || this.tgOf(p.account) !== fromTg) { console.log('payment not matched', payload, charge); return null; }
+    const lang = langOf(this.sql.exec<{ lang: string | null }>('SELECT lang FROM account WHERE id = ?', p.account).toArray()[0]?.lang);
+    const known = this.sql.exec('SELECT 1 FROM payment WHERE charge = ?', charge).toArray().length > 0;
+    const now = Date.now();
+    if (p.kind === 'sub') {
+      const had = this.subUntil(p.account);
+      const until = expires ? expires * 1000 : Math.max(now, had) + SUB_PERIOD * 1000;
+      if (!known) this.sql.exec("INSERT INTO payment (charge, account, kind, amount, at, until) VALUES (?, ?, 'sub', ?, ?, ?)", charge, p.account, amount, now, until);
+      this.sql.exec('INSERT INTO subscription (account, until, charge) VALUES (?, ?, ?) ON CONFLICT(account) DO UPDATE SET until = MAX(subscription.until, excluded.until), charge = excluded.charge', p.account, until, charge);
+      return { kind: 'sub', until: this.subUntil(p.account), renewal: had > now - 3 * 86400_000, lang };
+    }
+    const before = patronTier(this.patronBest(p.account));
+    if (!known) this.sql.exec("INSERT INTO payment (charge, account, kind, amount, at) VALUES (?, ?, 'sup', ?, ?)", charge, p.account, amount, now);
+    const tier = patronTier(this.patronBest(p.account));
+    return { kind: 'sup', amount, tier, newTier: tier !== before, lang };
+  }
+
+  /** Telegram returned the Stars (refundStarPayment, or on its own): the payment stops counting */
+  refunded(charge: string): boolean {
+    const row = this.sql.exec<{ account: string; kind: string }>('SELECT account, kind FROM payment WHERE charge = ?', charge).toArray()[0];
+    if (!row) return false;
+    this.sql.exec('UPDATE payment SET refunded = ? WHERE charge = ?', Date.now(), charge);
+    if (row.kind === 'sub') {
+      // the period it paid for is gone; what other payments paid for still counts
+      const left = this.sql.exec<{ u: number | null }>("SELECT MAX(until) AS u FROM payment WHERE account = ? AND kind = 'sub' AND refunded IS NULL", row.account).one().u ?? 0;
+      this.sql.exec('UPDATE subscription SET until = ? WHERE account = ?', left || Date.now(), row.account);
+    }
+    return true;
+  }
+
+  /** /paysupport: the person's next message within an hour goes to the owner */
+  supportWait(tg: string) {
+    this.sql.exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", `paysupport:${tg}`, String(Date.now()));
+  }
+  /** true once: this message is the one after /paysupport */
+  supportTaken(tg: string): boolean {
+    const at = Number(this.sql.exec<{ value: string }>('SELECT value FROM meta WHERE key = ?', `paysupport:${tg}`).toArray()[0]?.value ?? 0);
+    if (!at) return false;
+    this.sql.exec('DELETE FROM meta WHERE key = ?', `paysupport:${tg}`);
+    return Date.now() - at < 3600_000;
+  }
+
+  /** the owner: who paid what (for /paysupport and refunds) */
+  payments(limit = 50) {
+    return this.sql.exec<{ charge: string; account: string; kind: string; amount: number; at: number; until: number | null; refunded: number | null }>(
+      'SELECT charge, account, kind, amount, at, until, refunded FROM payment ORDER BY at DESC LIMIT ?', limit).toArray()
+      .map((p) => ({ ...p, tg: this.tgOf(p.account) }));
   }
 
   /* ---------- testers: news of a new version, leaving ---------- */

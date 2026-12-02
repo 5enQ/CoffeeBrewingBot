@@ -8,15 +8,20 @@ Work in progress is collected under **Unreleased** and becomes a version on rele
 ### Коротко
 - Тестировщикам: когда выходит новая версия, бот пишет, что в ней нового. Отключить — кнопкой под сообщением или в панели тестировщика
 - В панели тестировщика можно выйти из тестирования
+- Поддержать проект можно звёздами Telegram на любую сумму: за разовую поддержку от 500 ⭐ — значок мецената (бронза, от 1 000 — серебро, от 3 000 — золото, от 10 000 — бриллиант)
 - Живые карточки (профиль и холодное заваривание) прячутся, пока Telegram не пускает их от ботов, и вернутся сами
 
 ### In short
 - Testers: when a new version comes out, the bot writes what is new in it. Turn it off with the button under the message or in the tester's panel
 - The tester's panel has a way to leave testing
+- Support the project with Telegram Stars, any amount: a single payment of 500 ⭐ or more brings the patron badge (bronze; silver from 1,000, gold from 3,000, diamond from 10,000)
 - The live cards (profile, cold brew) step aside while Telegram does not let bots send them, and come back by themselves
 
 ### Added
 - News of new versions for testers: when a release reaches the server, every tester who took the invitation gets a message from the bot — the version, its title and what changed, in the language of their app, with «Открыть Brewbook» and «🔕 Не присылать о новых версиях». The text comes from this file: the version's «### Коротко» / «### In short» if it has them, otherwise the first sentence of each entry. Once per version; the owner can send it again (`/admin` action `announce`). Tester's panel → «Новые версии» turns the messages off and on.
+- «Как сделать лучше» under a rated brew (Telegram): advice worked out on the server by rules that live in a private repository and are uploaded as data (`POST /advice/rules` with `ADVICE_TOKEN`; docs/advice-rules.md). The app sends the brew's numbers and words only (no notes); three brews free per person — the same brew again or a brew with nothing to advise costs nothing — then the «Советы» subscription, 100 ⭐ every 30 days in Telegram Stars (an invoice from the server, `WebApp.openInvoice`). Hidden until the first rules arrive.
+- «Поддержать проект» in the profile (Telegram): any amount up to 10,000 ⭐ in one payment; the largest single payment gives the patron badge «Меценат Brewbook» — bronze from 500 ⭐, silver from 1,000, gold from 3,000, diamond from 10,000 (badge only, no background; the sum of payments does not count). The subscription's end shows there too.
+- Stars on the server: the check before paying (`pre_checkout_query`: our invoice, this person, our price), payments recorded once by Telegram's charge id, renewals move the end, refunds (Telegram's or the owner's: `/admin` actions `payments`, `refund`) stop a payment counting. The bot answers `/terms` and `/paysupport`; the message after `/paysupport` goes to the owner. The webhook now also takes `pre_checkout_query` and `message`.
 - Tester's panel → «Выйти из тестирования», after a confirmation: the role and the testers' background go, no more news of versions, the owner gets a message and sees the person among those who declined (and may invite them again). The owner is not offered a way out.
 
 ### Fixed

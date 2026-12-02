@@ -15,6 +15,8 @@ export interface Level { tier: Tier; at: number }
 export const METHOD_LEVELS: Level[] = [{ tier: 'bronze', at: 50 }, { tier: 'silver', at: 100 }, { tier: 'gold', at: 500 }, { tier: 'volume', at: 1000 }];
 /** brewed liters; the diamond card is given for 1000 liters */
 export const LITER_LEVELS: Level[] = [{ tier: 'bronze', at: 10 }, { tier: 'silver', at: 100 }, { tier: 'gold', at: 500 }, { tier: 'diamond', at: 1000 }];
+/** support of the project: the largest single payment in Telegram Stars (badge only) */
+export const PATRON_LEVELS: Level[] = [{ tier: 'bronze', at: 500 }, { tier: 'silver', at: 1000 }, { tier: 'gold', at: 3000 }, { tier: 'diamond', at: 10000 }];
 /** ratings of the user's recipes by friends (badges only) */
 export const RATING_LEVELS: Level[] = [{ tier: 'bronze', at: 10 }, { tier: 'silver', at: 100 }, { tier: 'gold', at: 1000 }, { tier: 'diamond', at: 10000 }];
 
@@ -22,14 +24,16 @@ export const reached = (levels: Level[], value: number) => levels.filter((l) => 
 
 /** Counted numbers of one user: brews per method id, liters, ratings */
 /** rare — rare lots brewed (see rare.ts): each opens a card background */
-export interface Stats { methods: Record<string, number>; liters: number; ratings: number; rare?: string[] }
+/** patron — the largest single support payment, Stars (the server fills it from the payments) */
+export interface Stats { methods: Record<string, number>; liters: number; ratings: number; rare?: string[]; patron?: number }
 
-/** Achievement key ('method:v60', 'liters', 'ratings') → reached level */
+/** Achievement key ('method:v60', 'liters', 'ratings', 'patron') → reached level */
 export function earnedLevels(s: Stats): Record<string, Level> {
   const out: Record<string, Level> = {};
   for (const [id, n] of Object.entries(s.methods)) { const l = reached(METHOD_LEVELS, n); if (l) out[`method:${id}`] = l; }
   const lit = reached(LITER_LEVELS, s.liters); if (lit) out.liters = lit;
   const rat = reached(RATING_LEVELS, s.ratings); if (rat) out.ratings = rat;
+  const pat = reached(PATRON_LEVELS, s.patron ?? 0); if (pat) out.patron = pat;
   return out;
 }
 

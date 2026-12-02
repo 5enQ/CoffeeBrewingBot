@@ -30,6 +30,7 @@ export function localStats(brews: Brew[], ratings: number, beans: Bean[] = []): 
 export function achievementBadge(key: string, tier: Tier, at: number): BadgeLite {
   const title = key === 'liters' ? tr('{0} литров кофе', fmt(at))
     : key === 'ratings' ? tr('{0} оценок рецептов', fmt(at))
+    : key === 'patron' ? tr('Меценат Brewbook')
     : tr('{0} · {1} заварок', methodById(key.slice(7)).name, fmt(at));
   return { kind: 'achieve', title, detail: TIER_LABEL[tier], year: '' };
 }

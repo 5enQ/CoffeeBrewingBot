@@ -17,6 +17,7 @@ import { Button, Chips, Field, Row, SampleTag, Screen, Section, Segmented } from
 import { DESKTOP_MIN, useLayoutMode } from '../layout';
 import { Panel, OwnerChecks, TesterPanel } from './TesterPanel';
 import { SupportBlock } from '../ui/SupportBlock';
+import { SuggestField } from '../ui/Suggest';
 import { useStats } from '../data/stats';
 import { explainRefusal, remindersAvailable, testReminder } from '../data/remind';
 import { adminCall, adminStatus, type AdminData, type CrawlUsage, type GrantInfo, type SiteInfo } from '../data/lookup';
@@ -639,9 +640,8 @@ export function GearEdit({ gear: initial, isNew }: { gear: Gear; isNew: boolean 
       </Section>
 
       <Section title={cat.one}>
-        <Field label={tr('Модель')} id="gear-name" value={g.name} list={`sugg-${g.cat}`} placeholder={cat.suggestions[0]}
-          onChange={(e) => setName(e.target.value)} />
-        <datalist id={`sugg-${g.cat}`}>{cat.suggestions.map((s) => <option key={s} value={s} />)}</datalist>
+        <SuggestField label={tr('Модель')} id="gear-name" value={g.name} placeholder={cat.suggestions[0]} listLabel={tr('Популярные модели')}
+          options={cat.suggestions.map((s) => ({ value: s, label: s }))} onChange={setName} />
         <Field label={tr('Детали')} id="gear-details" value={g.details} placeholder={g.cat === 'grinder' ? tr('жернова, доработки') : tr('объём, материал, заметки')}
           onChange={(e) => setG({ ...g, details: e.target.value })} />
       </Section>

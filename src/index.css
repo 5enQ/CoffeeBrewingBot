@@ -853,7 +853,9 @@ button.row:active { background: var(--fg-soft); }
 /* ---------- Blend ---------- */
 .blend-editor { display: flex; flex-direction: column; gap: 8px; }
 .blend-part { background: var(--card); border-radius: var(--r); padding: 8px 6px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-.blend-part-head { display: flex; align-items: center; gap: 8px; }
+.blend-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* the country's suggestions go under the whole row */
+.blend-part-head > .suggest { order: 1; flex-basis: 100%; margin-left: 32px; }
 .blend-part input { border: 0; background: var(--bg); border-radius: 9px; padding: 8px 10px; font-size: 16px; color: var(--fg); min-width: 0; }
 .blend-part input:focus { outline: 2px solid var(--accent); }
 .blend-country { flex: 1; font-weight: 600; }
@@ -1034,6 +1036,15 @@ kbd { font: 600 12px/1 var(--font); background: var(--card); border: 1px solid v
 .rules dd small { color: var(--hint); font-size: 12px; line-height: 1.35; }
 .small-note { font-size: 12px; line-height: 1.4; margin: 6px 0 0; }
 
+/* suggestions under a field (Suggest.tsx): a tinted list in the flow, unlike the fields around it; one tap per line */
+.suggest { list-style: none; margin: 0; padding: 4px 0; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.group > .suggest { border-top: 0; }
+:not(.group) > .suggest { border-radius: 12px; }
+.suggest li { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 28px; font-size: 15px; font-weight: 500; color: var(--accent);
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.suggest li.on, .suggest li:active { background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+@media (hover: hover) { .suggest li:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card)); } }
+
 /* «Как сделать лучше» (AdviceBlock): the advice list, the ask, the paywall */
 .advice-list { list-style: none; margin: 0; padding: 0; }
 .advice-list li { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
@@ -1164,6 +1175,7 @@ kbd { font: 600 12px/1 var(--font); background: var(--card); border: 1px solid v
 .drip-row input, .drip-row select { border: 1px solid var(--sep); background: var(--bg); color: var(--fg); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14px; min-width: 0; }
 .drip-row-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .drip-row-grid > *, .drip-row > input { width: 100%; box-sizing: border-box; }
+.drip-row-grid > .suggest, .blend-part-grid > .suggest { grid-column: 1 / -1; }
 .drip-row { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .drip-count { display: inline-flex; align-items: center; gap: 4px; }
 .drip-count input { width: 52px; text-align: center; box-sizing: border-box; }

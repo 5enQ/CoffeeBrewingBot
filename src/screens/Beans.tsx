@@ -1,5 +1,5 @@
 import { AsciiStock, pack, useAscii } from '../ui/ascii';
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { track } from '../data/track';
 import { contributeCoffee, filledLabels, lookupCode, mergeEmpty } from '../data/lookup';
 import { allMethods, methodById, fmtRatio, fmtNum } from '../data/methods';
@@ -16,6 +16,7 @@ import { Scanner } from '../ui/Scanner';
 import { BrewScore } from '../ui/CuppingForm';
 import { beanMeta, beanOrigin, beanTitle, blendLines, brewBeanTitle, dripMeta, dripTitle, PROCESSES, RestBadge, ROAST_LEVELS } from './beanUtils';
 import { decSep, intlLocale, tr, trValue } from '../i18n';
+import { countryOptions, SuggestField, SuggestInput } from '../ui/Suggest';
 
 /* ---------- Shelf ---------- */
 
@@ -412,7 +413,6 @@ export function BeanDetail({ id }: { id: string }) {
 
 /* ---------- Editor ---------- */
 
-const COUNTRIES = [tr('Эфиопия'), tr('Кения'), tr('Руанда'), tr('Бурунди'), tr('Танзания'), tr('Уганда'), tr('Колумбия'), tr('Бразилия'), tr('Перу'), tr('Эквадор'), tr('Боливия'), tr('Коста-Рика'), tr('Панама'), tr('Гватемала'), tr('Гондурас'), tr('Сальвадор'), tr('Никарагуа'), tr('Мексика'), tr('Йемен'), tr('Индонезия'), tr('Индия'), tr('Вьетнам'), tr('Китай'), tr('Папуа — Новая Гвинея')];
 
 /** a QR leading to the roaster's Instagram, channel or link page: saved as the link, nothing to fill from it */
 const foreignNote = (what?: string) => (what ? tr('Это {0}, а не код с пачки кофе', trValue(what)) : tr('Это не код с пачки кофе')) + tr(' — ничего не сохранил.');
@@ -477,6 +477,9 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
   );
   const shares = (b.parts ?? []).map((p) => parseFloat(p.share.replace(',', '.'))).filter((n) => !isNaN(n));
   const shareSum = b.isBlend && shares.length ? shares.reduce((a, n) => a + n, 0) : null;
+  // suggestions: shown in the current language, stored in Russian (trValue shows them back)
+  const countries = useMemo(countryOptions, []);
+  const processes = useMemo(() => PROCESSES.map((x) => ({ value: x, label: trValue(x) })), []);
   const f = (key: keyof Bean, label: string, extra: Record<string, unknown> = {}) => (
     <Field label={label} id={`bean-${key}`} value={String(b[key] ?? '')} onChange={(e) => set({ [key]: e.target.value })} {...extra} />
   );
@@ -594,8 +597,6 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
         <Segmented value={b.isBlend ? 'blend' : 'single'} onChange={(v) => setBlend(v === 'blend')}
           options={[{ value: 'single', label: tr('Моносорт') }, { value: 'blend', label: tr('Бленд') }]} />
       )}
-      <datalist id="countries">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist>
-      <datalist id="processes">{PROCESSES.map((x) => <option key={x} value={x} />)}</datalist>
 
       {drip && b.assorted ? (
         <Section title={tr('Дрипы в коробке · {0} шт', dripTotal(b))} plain>
@@ -613,11 +614,11 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
                   <button type="button" className="icon-btn" onClick={() => removeDrip(i)} aria-label={tr('Удалить дрип {0}', i + 1)}><Icon name="close" size={18} /></button>
                 </div>
                 <div className="drip-row-grid">
-                  <input list="countries" aria-label={tr('Дрип {0}: страна', i + 1)} placeholder={tr('Страна')} value={d.country} onChange={(e) => setDrip(i, { country: e.target.value })} />
+                  <SuggestInput options={countries} listLabel={tr('Страны')} aria-label={tr('Дрип {0}: страна', i + 1)} placeholder={tr('Страна')} value={trValue(d.country)} onChange={(v) => setDrip(i, { country: v })} />
                   <input aria-label={tr('Дрип {0}: регион', i + 1)} placeholder={tr('Регион')} value={d.region} onChange={(e) => setDrip(i, { region: e.target.value })} />
                   <input aria-label={tr('Дрип {0}: ферма', i + 1)} placeholder={tr('Ферма / станция')} value={d.farm} onChange={(e) => setDrip(i, { farm: e.target.value })} />
                   <input aria-label={tr('Дрип {0}: сорт', i + 1)} placeholder={tr('Сорт')} value={d.variety} onChange={(e) => setDrip(i, { variety: e.target.value })} />
-                  <input list="processes" aria-label={tr('Дрип {0}: обработка', i + 1)} placeholder={tr('Обработка')} value={d.process} onChange={(e) => setDrip(i, { process: e.target.value })} />
+                  <SuggestInput options={processes} listLabel={tr('Обработки')} aria-label={tr('Дрип {0}: обработка', i + 1)} placeholder={tr('Обработка')} value={trValue(d.process)} onChange={(v) => setDrip(i, { process: v })} />
                   <select aria-label={tr('Дрип {0}: обжарка', i + 1)} value={d.roastLevel} onChange={(e) => setDrip(i, { roastLevel: e.target.value })}>
                     <option value="">{tr('Обжарка')}</option>
                     {ROAST_LEVELS.map((x) => <option key={x} value={x}>{x}</option>)}
@@ -631,7 +632,7 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
         </Section>
       ) : !b.isBlend ? <>
         <Section title={tr('Происхождение')}>
-          {f('country', tr('Страна'), { list: 'countries' })}
+          <SuggestField label={tr('Страна')} id="bean-country" options={countries} listLabel={tr('Страны')} value={trValue(b.country)} onChange={(v) => set({ country: v })} />
           {f('region', tr('Регион'))}
           {f('farm', tr('Ферма / станция'))}
           {f('producer', tr('Производитель'))}
@@ -653,8 +654,8 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
               <div className="blend-part" key={p.id}>
                 <div className="blend-part-head">
                   <span className="step-num">{i + 1}</span>
-                  <input className="blend-country" list="countries" aria-label={tr('Компонент {0}: страна', i + 1)} placeholder={tr('Страна')} value={p.country}
-                    onChange={(e) => setPart(i, { country: e.target.value })} />
+                  <SuggestInput className="blend-country" options={countries} listLabel={tr('Страны')} aria-label={tr('Компонент {0}: страна', i + 1)} placeholder={tr('Страна')}
+                    value={trValue(p.country)} onChange={(v) => setPart(i, { country: v })} />
                   <label className="blend-share">
                     <input inputMode="decimal" aria-label={tr('Компонент {0}: доля', i + 1)} placeholder="—" value={p.share}
                       onChange={(e) => setPart(i, { share: e.target.value.replace(/[^\d.,]/g, '') })} />
@@ -666,7 +667,7 @@ export function BeanEdit({ bean, isNew, scanOnOpen, again }: { bean: Bean; isNew
                   <input aria-label={tr('Компонент {0}: регион', i + 1)} placeholder={tr('Регион')} value={p.region} onChange={(e) => setPart(i, { region: e.target.value })} />
                   <input aria-label={tr('Компонент {0}: ферма', i + 1)} placeholder={tr('Ферма / станция')} value={p.farm} onChange={(e) => setPart(i, { farm: e.target.value })} />
                   <input aria-label={tr('Компонент {0}: сорт', i + 1)} placeholder={tr('Сорт')} value={p.variety} onChange={(e) => setPart(i, { variety: e.target.value })} />
-                  <input aria-label={tr('Компонент {0}: обработка', i + 1)} list="processes" placeholder={tr('Обработка')} value={p.process} onChange={(e) => setPart(i, { process: e.target.value })} />
+                  <SuggestInput options={processes} listLabel={tr('Обработки')} aria-label={tr('Компонент {0}: обработка', i + 1)} placeholder={tr('Обработка')} value={trValue(p.process)} onChange={(v) => setPart(i, { process: v })} />
                 </div>
               </div>
             ))}

@@ -6,12 +6,14 @@ Work in progress is collected under **Unreleased** and becomes a version on rele
 ## Unreleased
 
 ### Коротко
+- Страна пачки: подсказки теперь рисует само приложение — видно на Android и iPhone, ищется по-русски и по-английски; стран стало 50 (добавлены Таиланд, Лаос, Мьянма, Филиппины, Тайвань, Непал, ДР Конго, Замбия, Малави, Ямайка, Гаити, Куба и другие)
 - Тестировщикам: когда выходит новая версия, бот пишет, что в ней нового. Отключить — кнопкой под сообщением или в панели тестировщика
 - В панели тестировщика можно выйти из тестирования
 - Поддержать проект можно звёздами Telegram на любую сумму: за разовую поддержку от 500 ⭐ — значок мецената (бронза, от 1 000 — серебро, от 3 000 — золото, от 10 000 — бриллиант)
 - Живые карточки (профиль и холодное заваривание) прячутся, пока Telegram не пускает их от ботов, и вернутся сами
 
 ### In short
+- The pack's country: the suggestions are now drawn by the app — they show on Android and iPhone and are found in Russian or English; 50 countries now (Thailand, Laos, Myanmar, the Philippines, Taiwan, Nepal, DR Congo, Zambia, Malawi, Jamaica, Haiti, Cuba and more)
 - Testers: when a new version comes out, the bot writes what is new in it. Turn it off with the button under the message or in the tester's panel
 - The tester's panel has a way to leave testing
 - Support the project with Telegram Stars, any amount: a single payment of 500 ⭐ or more brings the patron badge (bronze; silver from 1,000, gold from 3,000, diamond from 10,000)
@@ -25,6 +27,7 @@ Work in progress is collected under **Unreleased** and becomes a version on rele
 - Tester's panel → «Выйти из тестирования», after a confirmation: the role and the testers' background go, no more news of versions, the owner gets a message and sees the person among those who declined (and may invite them again). The owner is not offered a way out.
 
 ### Fixed
+- Suggestions under text fields (the pack's country — also in a blend's parts and a drip box —, the processes there, the gear model) were the browser's `<datalist>`: in Telegram's web views on Android and iPhone they showed crooked or not at all, and the list was in the language the app started in only by luck (processes always in Russian). Now the app draws them (`ui/Suggest.tsx`, an ARIA combobox: arrows, Enter, Escape, a tap): a tinted list right under the field, found by the start of any name — Russian, English or another one people use (Бирма → Мьянма, Ivory Coast, Java → Индонезия) —, shown in the app's language and stored in Russian like other values. The countries grew from 24 to 50 (`data/countries.ts`).
 - The live cards (the profile card, the cold brew card) when Telegram refuses them: since 13 November Telegram answers bots' widgets with INPUT_MEDIA_WIDGET_NOT_ALLOWED, even in the private chat its docs allow. The profile card showed that raw error; the cold brew card silently never came. Now the server remembers the refusal, the app hides «Живая карточка в чате с ботом» and the cold brew switch (the reminder still comes as a message), and a tap that meets the refusal says it in plain words. Once a day the server tries a tiny widget in the owner's chat (deleted at once); when Telegram lets it through, both come back by themselves, without a release. The owner can try it at once (`/admin` action `widgets`).
 
 ## v1.7.6 — Live Card (2026-11-30)

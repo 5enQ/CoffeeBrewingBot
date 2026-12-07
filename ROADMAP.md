@@ -19,6 +19,10 @@ _Nothing right now._ Unreleased work is in the changelog.
 
 ## Ideas
 
+- **A standalone app: several ways to open it and to sign in.** The goal (owner, 2026-12-07): Brewbook as its own app, not only a Telegram Mini App — the web, iPhone and Android, besides Telegram. Stays on Cloudflare (Worker + Durable Objects): one server for every way in, with the cron (reminders, the widget probe, the catalog, release notes) that Telegram Serverless lacks; Serverless was looked at and set aside (Telegram-only sign-in, no schedules, the webhook taken over, no npm, quotas and export unknown).
+  - Sign-in first: the `identity` table already keeps provider + subject per account; add Apple, Google and e-mail beside Telegram, and linking several to one account, so brews, cards, the subscription and badges follow the person everywhere.
+  - Payments by where the person is: Telegram Stars inside Telegram (as now); App Store / Google Play purchases in the store apps (their rules); a card on the web. One entitlement on the account, whichever way it was bought.
+  - Then: what the app does without Telegram (sharing, reminders by push instead of the bot, the bot's messages to testers).
 - **Backgrounds for recipes friends rate.** Ratings of a person's recipes (`RATING_LEVELS`: 10 / 100 / 1 000 / 10 000) give badges only (`givesBackground`). Give them backgrounds of their own (not the metals with a star): their own look per level, in the app and in the card widget (≤ 4 KB).
 - **Test build for testers.** The `test` branch exists, but testers use the production app. A separate build of `test` (its own Mini App link and, ideally, its own copy of the server so tests do not touch real data) would let them try versions before the release.
 
